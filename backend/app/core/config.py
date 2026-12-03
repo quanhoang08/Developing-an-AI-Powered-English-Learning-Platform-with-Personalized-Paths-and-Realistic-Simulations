@@ -74,6 +74,17 @@ class Settings(BaseSettings):
 	# không mất khi rebuild container).
 	local_models_dir: str = Field(default="storage/models", validation_alias=AliasChoices("LOCAL_MODELS_DIR"))
 	whisper_model_name: str = Field(default="small.en", validation_alias=AliasChoices("WHISPER_MODEL_NAME"))
+	# STT riêng cho gọi thoại (F22). Trên giọng tổng hợp base.en nhanh hơn 3,6 lần (0,43s so với 1,57s) và đúng ngang small.en, nhưng
+	# trên 34 câu giọng thật của người học Việt small.en đúng hơn rõ ("hang out with my friends, get the local food" so với "my fang,
+	# hit the rock ball foot"), đổi lại chậm hơn ~0,8s (trung vị 1,26s so với 0,46s, temperature=0). Phụ đề trực tiếp dùng whisper_model_name.
+	whisper_call_model_name: str = Field(default="small.en", validation_alias=AliasChoices("WHISPER_CALL_MODEL_NAME"))
+	# Gọi thoại: câu nhận dạng có avg_logprob thấp nhất dưới ngưỡng này thì AI xin nói lại thay vì đoán. Hiệu chuẩn trên 34 câu giọng
+	# thật (small.en, temperature=0, tôi tự đọc đúng/sai nên chỉ là ước lượng): câu đúng nằm -0,37..-0,68, vùng -0,8..-1,0 gần như
+	# toàn câu sai; -1,0 (ngưỡng mặc định của Whisper) chỉ bắt 6/34, -0,8 bắt khoảng 11/34. Xem cột logprob trong call_audio_debug_dir/index.tsv.
+	call_stt_min_logprob: float = Field(default=-0.8, validation_alias=AliasChoices("CALL_STT_MIN_LOGPROB"))
+	# Khác rỗng: lưu mỗi câu người học nói (WAV 16kHz) + index.tsv (file, model, logprob, text) để so sánh model STT trên giọng thật.
+	# Mặc định tắt vì là giọng người dùng; bật bằng biến môi trường (docker-compose.yml bật cho máy dev, thư mục không được commit).
+	call_audio_debug_dir: str = Field(default="", validation_alias=AliasChoices("CALL_AUDIO_DEBUG_DIR"))
 	piper_voice: str = Field(default="en_US-lessac-medium", validation_alias=AliasChoices("PIPER_VOICE"))
 	# Phụ đề trực tiếp (caption_service): có SONIOX_API_KEY thì dùng Soniox (STT + dịch real-time), không thì tự
 	# chạy local (whisper + Ollama). Để trống = luôn local; Soniox lỗi giữa chừng cũng tự lùi về local.
@@ -101,9 +112,27 @@ class Settings(BaseSettings):
 	)
 	# Chấm bài Writing (grade_open_essay): qwen3:4b-instruct-2507 xếp hạng tốt nhất trong 4 model thử trên 12 bài AI tự soạn
 	# (Spearman 0,97), nhưng chỉ 0,37 trên 40 bài thật BEA-2019 (docs/thuc_nghiem_bo_sung.md mục 2 và 3): chưa đủ
-	# bằng chứng để coi là model chấm tốt. Chưa pull thì tự lùi về ollama_model_name.
+	# bằng chứng để coi là model chấm tốt. Mặc định là bản tùy biến lumina-writing-qwen (cùng qwen3:4b, num_ctx 3072; tạo bằng
+	# `python modelfiles/create_models.py lumina-writing-qwen`): đo 36 lượt 14,1 s/bài so với 32,0 s của bản gốc, 0 so với 1 lượt quá
+	# hạn, Spearman 0,97 như nhau, nhưng CEFR đúng 53% so với 74% (docs/thuc_nghiem_bo_sung.md). Chưa tạo thì tự lùi về ollama_model_name.
 	ollama_writing_model_name: str = Field(
-		default="qwen3:4b-instruct-2507-q4_K_M", validation_alias=AliasChoices("OLLAMA_WRITING_MODEL_NAME")
+		default="lumina-writing-qwen", validation_alias=AliasChoices("OLLAMA_WRITING_MODEL_NAME")
+	)
+	# Model tùy biến (Modelfile num_ctx 2048, nhanh hơn 20-30% trên GPU 6GB) cho sinh/giải đề TOEIC và viết truyện, tạo bằng
+	# `python modelfiles/create_models.py`. Chưa tạo thì tự lùi về ollama_judge_model_name / ollama_model_name.
+	ollama_toeic_model_name: str = Field(
+		default="lumina-toeic-llama", validation_alias=AliasChoices("OLLAMA_TOEIC_MODEL_NAME")
+	)
+	# Model nhanh cho các tác vụ SINH bài (truyện, bài đọc, câu hỏi, đề IELTS...): gemma3:4b nhỏ nên nằm gọn trên GPU 6GB.
+	ollama_fast_model_name: str = Field(
+		default="lumina-fast-gemma", validation_alias=AliasChoices("OLLAMA_FAST_MODEL_NAME")
+	)
+	# Gọi thoại local (F22): llama3.1:8b làm theo luật "không bình luận tên riêng, chỉ hỏi lại" tốt hơn qwen2.5:7b (6 câu bịa:
+	# 3/6 trả lời sạch so với 1/6). `lumina-call` (llama + few-shot, create_models.py) đo kém hơn: hay đoán thêm chi tiết.
+	# llama3.2:3b nhanh hơn ~0,9s/lượt (4,1s so với 5,0s) nhưng hay bình luận, suy đoán và nói quá 2 câu về nơi bịa: không dùng.
+	# Chưa pull thì cuộc gọi tự lùi về ollama_model_name.
+	ollama_call_model_name: str = Field(
+		default="llama3.1:8b", validation_alias=AliasChoices("OLLAMA_CALL_MODEL_NAME")
 	)
 	ollama_temperature: float = Field(
 		default=0.7, validation_alias=AliasChoices("OLLAMA_TEMPERATURE")

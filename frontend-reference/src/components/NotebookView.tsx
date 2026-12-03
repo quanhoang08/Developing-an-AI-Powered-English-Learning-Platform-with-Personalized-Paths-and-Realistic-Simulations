@@ -23,7 +23,11 @@ import {
   MessageSquare,
   Send,
   Quote,
-  Loader2
+  Loader2,
+  Maximize2,
+  Minimize2,
+  ZoomIn,
+  ZoomOut
 } from "lucide-react";
 import {
   ChatMessage,
@@ -41,10 +45,11 @@ import {
   updateDocument,
   uploadDocument,
 } from "../api";
-import { BasketballCourt, BasketballUploadButton, UploadPhase } from "./BasketballUploadButton";
 
 // Notebook chỉ nhận tài liệu văn bản — khớp ALLOWED_EXTENSIONS ở backend/notebook_service.py.
 const ACCEPTED_EXTENSIONS = [".docx", ".doc", ".pdf"];
+type UploadPhase = "idle" | "uploading" | "success";
+
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 interface NotebookViewProps {
@@ -74,6 +79,26 @@ export const NotebookView: React.FC<NotebookViewProps> = ({ authVersion }) => {
   // Đoạn văn thật của tài liệu đang xem (null = chưa tải / không có), hiển thị ở tab Content.
   const [contentParagraphs, setContentParagraphs] = useState<string[] | null>(null);
   const [contentSearch, setContentSearch] = useState("");
+  // Đọc tài liệu dài: cỡ chữ chỉnh được (nhớ lại giữa các lần mở) và chế độ rộng ẩn danh sách bên trái để khung đọc chiếm cả trang.
+  const [wide, setWide] = useState(false);
+  const [fontSize, setFontSize] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem("notebookFontSize"));
+      return saved >= 15 && saved <= 30 ? saved : 19;
+    } catch {
+      return 19;
+    }
+  });
+  const changeFontSize = (delta: number) =>
+    setFontSize((current) => {
+      const next = Math.min(30, Math.max(15, current + delta));
+      try {
+        localStorage.setItem("notebookFontSize", String(next));
+      } catch {
+        // Không có localStorage: cỡ chữ chỉ áp dụng cho phiên hiện tại.
+      }
+      return next;
+    });
   // Tóm tắt AI theo document id: sinh theo yêu cầu rồi giữ trong state để đổi tab/tài liệu không phải gọi lại.
   const [overviews, setOverviews] = useState<Record<string, { summary: string; questions: string[] }>>({});
   const [isOverviewLoading, setIsOverviewLoading] = useState(false);
@@ -371,9 +396,9 @@ Meaning: To make people feel more comfortable in a social setting.`
         },
         ...current,
       ]);
-      // Cho bóng bay vào rổ xong (0.9s) rồi mới đóng modal.
+      // Hiện dấu tích "Uploaded!" một chút rồi mới đóng modal.
       setUploadPhase("success");
-      await wait(1100);
+      await wait(700);
       // Nhãn "All Materials (n)" lấy từ state folders nên phải tăng tay, không thì phải tải lại trang mới đúng.
       setFolders((current) => current.map((f) => (f.id === "all" ? { ...f, count: f.count + 1 } : f)));
       setIsUploadOpen(false);
@@ -385,9 +410,7 @@ Meaning: To make people feel more comfortable in a social setting.`
       // Người dùng bấm Cancel: modal đã đóng và reset trong handleCancelUpload, không báo lỗi.
       if (controller.signal.aborted) return;
       setUploadError(error instanceof Error ? error.message : "Upload failed");
-      // Bóng bật vành rơi ra rồi nút trở lại trạng thái bấm lại được.
-      setUploadPhase("error");
-      await wait(1100);
+      // Lỗi hiện ở uploadError bên dưới; nút trở lại trạng thái bấm lại được ngay.
       setUploadPhase("idle");
     }
   };
@@ -472,7 +495,7 @@ Meaning: To make people feel more comfortable in a social setting.`
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left Sidebar: Folders & List */}
-        <div className="lg:col-span-5 space-y-4">
+        <div className={`lg:col-span-5 space-y-4 ${wide ? "lg:hidden" : ""}`}>
           {/* Search inside notebook */}
           <div className="relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -548,7 +571,7 @@ Meaning: To make people feel more comfortable in a social setting.`
         </div>
 
         {/* Right Main Viewer */}
-        <div className="surface lg:col-span-7 p-7 md:p-8 flex flex-col justify-between min-h-[500px] lg:sticky lg:top-24 lg:self-start">
+        <div className={`surface ${wide ? "lg:col-span-12" : "lg:col-span-7"} p-7 md:p-8 flex flex-col justify-between min-h-[500px] lg:sticky lg:top-24 lg:self-start`}>
           <div key={activeMaterial.id} className="pop-in">
             {/* Viewer Header */}
             <div className="flex items-start justify-between pb-5 mb-5 border-b border-dashed border-slate-200">
@@ -562,6 +585,38 @@ Meaning: To make people feel more comfortable in a social setting.`
               </div>
 
               <div className="flex items-center gap-2">
+                {viewMode === "content" && (
+                  <div className="flex items-center bg-paper-deep rounded-full p-1">
+                    <button
+                      onClick={() => changeFontSize(-2)}
+                      disabled={fontSize <= 15}
+                      title="Smaller text"
+                      aria-label="Smaller text"
+                      className="p-1.5 rounded-full text-slate-600 hover:bg-white disabled:opacity-40 cursor-pointer"
+                    >
+                      <ZoomOut className="w-4 h-4" />
+                    </button>
+                    <span className="num text-[11px] font-bold text-slate-500 w-7 text-center" aria-live="polite">{fontSize}</span>
+                    <button
+                      onClick={() => changeFontSize(2)}
+                      disabled={fontSize >= 30}
+                      title="Larger text"
+                      aria-label="Larger text"
+                      className="p-1.5 rounded-full text-slate-600 hover:bg-white disabled:opacity-40 cursor-pointer"
+                    >
+                      <ZoomIn className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => setWide((current) => !current)}
+                      title={wide ? "Show document list" : "Wide reading view"}
+                      aria-label={wide ? "Show document list" : "Wide reading view"}
+                      aria-pressed={wide}
+                      className="hidden lg:block p-1.5 rounded-full text-slate-600 hover:bg-white cursor-pointer"
+                    >
+                      {wide ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+                    </button>
+                  </div>
+                )}
                 <button
                   onClick={handleToggleStar}
                   title="Toggle backend star"
@@ -652,7 +707,10 @@ Meaning: To make people feel more comfortable in a social setting.`
                   </>
                 ) : null}
 
-                <div className="max-w-none text-slate-700 text-[17px] leading-[1.85] font-serif bg-paper-deep/50 p-6 rounded-2xl whitespace-pre-line break-words max-h-[60vh] overflow-y-auto">
+                <div
+                  style={{ fontSize }}
+                  className={`max-w-none text-slate-800 leading-[1.8] font-serif bg-paper-deep/50 p-6 md:p-8 rounded-2xl whitespace-pre-line break-words max-h-[75vh] overflow-y-auto ${wide ? "lg:px-16" : ""}`}
+                >
                   {contentParagraphs?.length
                     ? visibleParagraphs.length
                       ? visibleParagraphs.map((paragraph, index) => (
@@ -828,16 +886,12 @@ Meaning: To make people feel more comfortable in a social setting.`
                 onChange={(event) => setSelectedFile(event.target.files?.[0] || null)}
                 className="w-full text-xs text-slate-600"
               />
-              {/* Chọn được file hợp lệ thì file thành quả bóng: ném vào rổ = upload (nút bên dưới vẫn dùng được). */}
-              {selectedExtension && (
-                <div className="mt-3">
-                  <BasketballCourt
-                    key={`${selectedFile!.name}-${selectedFile!.lastModified}`}
-                    fileLabel={selectedExtension.slice(1).toUpperCase()}
-                    disabled={!isBackendConnected || uploadPhase !== "idle"}
-                    onScore={handleSaveMaterial}
-                  />
-                </div>
+              {selectedFile && (
+                <p className="mt-2 flex items-center gap-1.5 text-xs text-slate-500">
+                  <FileText className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{selectedFile.name}</span>
+                  <span className="shrink-0">({Math.max(1, Math.round(selectedFile.size / 1024))} KB)</span>
+                </p>
               )}
             </div>
 
@@ -859,12 +913,32 @@ Meaning: To make people feel more comfortable in a social setting.`
               >
                 Cancel
               </button>
-              <BasketballUploadButton phase={uploadPhase} disabled={!isBackendConnected} onClick={handleSaveMaterial} />
+              <button
+                type="button"
+                onClick={handleSaveMaterial}
+                disabled={!isBackendConnected || uploadPhase !== "idle"}
+                className="px-5 py-2.5 text-xs font-bold rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white disabled:opacity-60 disabled:cursor-not-allowed flex items-center gap-2 cursor-pointer"
+              >
+                {uploadPhase === "uploading" ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : uploadPhase === "success" ? (
+                  <Check className="w-4 h-4" />
+                ) : (
+                  <UploadCloud className="w-4 h-4" />
+                )}
+                {uploadPhase === "uploading" ? "Uploading…" : uploadPhase === "success" ? "Uploaded!" : "Upload to Notebook"}
+              </button>
             </div>
             {uploadPhase === "uploading" && (
-              <p className="text-xs text-slate-500" role="status">
-                Reading and indexing your file so you can chat with it. This can take up to a minute; please keep this window open.
-              </p>
+              <div className="flex items-center gap-3 rounded-2xl bg-indigo-50/60 px-4 py-3" role="status">
+                {/* Sách mở với trang lật liên tục: đang đọc và lập chỉ mục tài liệu (hiệu ứng CSS thuần, xem .book-reading trong index.css). */}
+                <span className="book-reading shrink-0" aria-hidden="true">
+                  <i /><i /><i />
+                </span>
+                <p className="text-xs text-slate-600">
+                  Reading and indexing your file so you can chat with it. This can take up to a minute; please keep this window open.
+                </p>
+              </div>
             )}
             {uploadError && <p className="text-xs text-red-600">{uploadError}</p>}
           </div>

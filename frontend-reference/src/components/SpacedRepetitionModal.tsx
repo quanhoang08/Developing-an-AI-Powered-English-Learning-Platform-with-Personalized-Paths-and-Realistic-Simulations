@@ -1,5 +1,6 @@
 // Modal flashcard ôn từ SM-2. Dùng dữ liệu due thật từ backend khi đã đăng nhập (listDueVocabulary/
 // reviewVocabulary), fallback về SAMPLE_FLASHCARDS demo khi chưa đăng nhập hoặc chưa có từ đến hạn.
+import { speak as speakNatural } from "../tts";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { FlashcardItem } from "../types";
 import { getAccessToken, importVocabularyFromErrors, listDueVocabulary, reviewVocabulary } from "../api";
@@ -206,15 +207,8 @@ export const SpacedRepetitionModal: React.FC<SpacedRepetitionModalProps> = ({
     }
   };
 
-  // Đọc to bằng Web Speech API trình duyệt.
-  const playTTS = useCallback((text: string) => {
-    if ("speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = "en-US";
-      window.speechSynthesis.speak(utterance);
-    }
-  }, []);
+  // Đọc to bằng giọng tự nhiên từ server (Kokoro, xem tts.ts); server lỗi thì rơi về Web Speech của trình duyệt.
+  const playTTS = useCallback((text: string) => void speakNatural(text), []);
 
   if (!isOpen) return null;
 

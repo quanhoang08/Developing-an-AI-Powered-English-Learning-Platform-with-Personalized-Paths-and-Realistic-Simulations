@@ -1,5 +1,6 @@
 // Phòng luyện phát âm cho người Việt (backlog 4.1-4.5): câu mẫu theo lỗi hay gặp + shadowing có so sóng âm,
 // game cặp âm dễ nhầm (browser TTS), và chế độ "nói thầm" (gõ thay nói để giữ streak).
+import { speak as speakNatural } from "../tts";
 import { PhonemeHeatmap } from "./PhonemeHeatmap";
 import React, { useEffect, useRef, useState } from "react";
 import { Loader2, Mic, Square, Volume2 } from "lucide-react";
@@ -191,13 +192,7 @@ const PairsGame: React.FC = () => {
   };
   useEffect(start, []);
 
-  const speak = (word: string) => {
-    const u = new SpeechSynthesisUtterance(word);
-    u.lang = "en-US";
-    u.rate = 0.8;
-    window.speechSynthesis.cancel();
-    window.speechSynthesis.speak(u);
-  };
+  const speak = (word: string) => void speakNatural(word, "female", 0.85);
 
   return (
     <div className="space-y-4">

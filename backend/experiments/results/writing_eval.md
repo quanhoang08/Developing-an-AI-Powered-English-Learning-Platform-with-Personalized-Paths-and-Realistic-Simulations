@@ -1,10 +1,17 @@
 # Thực nghiệm bộ chấm Writing (12 bài tự soạn x lần chạy lặp, rubric 4 tiêu chí kiểu IELTS Task 2)
 
-Mức A2/B1/B2/C1 của bài do người soạn gán (chưa có giám khảo người xác nhận). Spearman = tương quan hạng giữa mức gán và điểm tổng; 'Tăng nghiêm ngặt' = số nhóm (đề, lần chạy) có điểm A2<B1<B2<C1; SD = độ lệch chuẩn điểm tổng giữa các lần chạy lặp cùng một bài (điểm 0-100).
+Mức A2/B1/B2/C1 của bài: do người soạn gán (chưa có giám khảo người xác nhận). Spearman = tương quan hạng giữa mức gán và điểm tổng; 'Tăng nghiêm ngặt' = số nhóm (đề, lần chạy) có điểm A2<B1<B2<C1; SD = độ lệch chuẩn điểm tổng giữa các lần chạy lặp cùng một bài (điểm 0-100).
 
 | Model | Lần gọi (lỗi) | Spearman | Tăng nghiêm ngặt | Tăng không giảm | SD TB | Biên độ TB | CEFR đúng | CEFR ±1 mức | Điểm TB A2/B1/B2/C1 | Giây/bài |
 |---|---|---|---|---|---|---|---|---|---|---|
 | gemma3:4b | 36 (2) | 0.94 | 5/8 | 8/8 | 0.60 | 1.33 | 74% | 100% | 51.6 / 67.4 / 78.7 / 81.2 | 63.0 |
 | llama3.1:8b | 36 (0) | 0.94 | 8/9 | 9/9 | 5.12 | 12.17 | 61% | 100% | 30.7 / 54.2 / 80.9 / 87.8 | 44.3 |
+| llama3.2:3b | 36 (0) | 0.72 | 4/9 | 5/9 | 7.72 | 17.25 | 37% | 83% | 41.7 / 63.8 / 75.0 / 77.0 | 5.9 |
+| lumina-writing-qwen | 36 (0) | 0.97 | 9/9 | 9/9 | 1.99 | 4.42 | 53% | 100% | 50.0 / 65.0 / 83.3 / 91.6 | 14.1 |
+| qwen2.5:3b-instruct-q4_K_M | 36 (0) | 0.51 | 1/9 | 1/9 | 6.99 | 16.33 | 25% | 75% | 56.4 / 78.3 / 83.9 / 78.0 | 7.9 |
 | qwen2.5:7b-instruct-q4_K_M | 36 (2) | 0.89 | 4/7 | 5/7 | 2.33 | 5.25 | 32% | 94% | 57.7 / 75.9 / 83.8 / 85.0 | 43.2 |
 | qwen3:4b-instruct-2507-q4_K_M | 36 (2) | 0.97 | 7/7 | 7/7 | 2.70 | 6.17 | 68% | 100% | 39.3 / 63.3 / 85.1 / 91.0 | 49.1 |
+| qwen3:4b-instruct-2507-q4_K_M | 36 (1) | 0.96 | 8/8 | 8/8 | 3.30 | 7.42 | 74% | 100% | 45.1 / 65.6 / 84.9 / 92.0 | 32.0 |
+| qwen3:4b-instruct-2507-q4_K_M | 36 (1) | 0.95 | 7/8 | 7/8 | 2.82 | 6.42 | 69% | 100% | 40.1 / 64.9 / 86.2 / 92.2 | 45.3 |
+| qwen3:4b-instruct-2507-q4_K_M | 36 (6) | 0.95 | 4/4 | 4/4 | 3.67 | 8.18 | 60% | 100% | 43.6 / 66.2 / 80.9 / 90.6 | 27.6 |
+| qwen3:4b-instruct-2507-q4_K_M | 36 (1) | 0.94 | 6/8 | 7/8 | 3.55 | 8.08 | 71% | 100% | 45.1 / 67.9 / 82.9 / 92.1 | 46.6 |

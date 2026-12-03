@@ -181,15 +181,133 @@ async def _transcribe_and_reply(
 	if not text:
 		raise ValueError("empty_transcription")
 	scenario_payload = {
+		"title": scenario.title,
 		"description": scenario.description,
 		"goal": scenario.goal,
 		"formality_level": scenario.formality_level,
 	}
-	reply = await llm_service.generate_conversation_turn(
-		scenario_payload, history, text, provider, past_errors, persona
-	)
-	await _add_practice_question(reply, scenario_payload["description"], text, past_errors)
+	# Bộ nhớ lỗi chỉ chen vào khi hợp lý: không thì cả prompt chính lẫn câu hỏi chèn thêm đều bỏ qua lỗi cũ.
+	use_memory = _memory_question_allowed(history, text)
+	reply = await _generate_clean_reply(scenario_payload, history, text, provider, past_errors, persona, use_memory)
 	return text, stt_provider, reply
+
+
+_MIN_REPLY_WORDS = 4
+
+
+async def _generate_clean_reply(
+	scenario_payload: dict,
+	history: list[dict],
+	text: str,
+	provider: str | None,
+	past_errors: list[str],
+	persona: str | None,
+	use_memory: bool,
+) -> dict:
+	"""Sinh phản hồi rồi lọc (bỏ câu hỏi đảo vai, bỏ tên model). Nếu bộ lọc làm phản hồi còn dưới 4 từ (đo thật: chỉ còn "Sure!" khi
+	model chỉ có lời mở đầu và một câu hỏi đảo vai) thì sinh lại đúng một lần; lần hai vẫn ngắn thì giữ nguyên."""
+	reply: dict = {}
+	wants_told = bool(_ASKING_TO_BE_TOLD.search(text))
+	attempts = 3 if wants_told or _chosen_item(text) else 2
+	for attempt in range(attempts):
+		reply = await llm_service.generate_conversation_turn(
+			scenario_payload, history, text, provider, past_errors if use_memory else [], persona
+		)
+		if use_memory:
+			await _add_practice_question(reply, scenario_payload["description"], text, past_errors)
+		_drop_role_reversal(reply)
+		_drop_self_reference(reply)
+		item = _chosen_item(text)
+		if item and item.split()[-1] not in reply["response_text"].lower():
+			if attempt < attempts - 1:
+				continue  # khách vừa chọn món mà AI không nhắc lại: sinh lại
+			reply["response_text"] = f"{item.capitalize()}, got it. {reply['response_text']}"  # hết lượt (model 7B bướng): tự xác nhận món
+		if wants_told:
+			_drop_ask_back(reply)
+			if len(reply["response_text"].split()) >= _MIN_TOLD_WORDS and not reply["response_text"].rstrip().endswith("?"):
+				break
+		elif len(reply["response_text"].split()) >= _MIN_REPLY_WORDS:
+			break
+	return reply
+
+
+# Khách chọn món ("a matcha latte", "I'll take the iced tea"): AI phải nhắc lại món để xác nhận đơn (đo thật: 0/3, chỉ nói "Great choice!").
+_CHOOSES_ITEM = re.compile(
+	r"\b(?:i(?:'d| would| will|'ll) (?:like|take|have|get|order)|how about|maybe|let me have|can i have)\s+(?:a|an|the|some|one)\s+"
+	r"([a-z]+(?:\s+(?!(?:and|or|with|please|for)\b)[a-z]+)?)",
+	re.IGNORECASE,
+)
+_NOT_A_CHOICE = re.compile(r"\b(suggest|recommend|could you|can you|what do you)\b", re.IGNORECASE)
+
+
+def _chosen_item(text: str) -> str | None:
+	"""Cụm món người học vừa chọn, chữ thường ("matcha latte"); None nếu không phải lúc chọn món."""
+	match = _CHOOSES_ITEM.search(text)
+	if not match or _NOT_A_CHOICE.search(text):
+		return None
+	return match.group(1).lower()
+
+
+# Người học nhờ AI kể/giải thích ("Can you tell me?", "Don't ask me"): phải trả lời bằng nội dung, không hỏi ngược.
+# Đo trên phiên thật (classmate): 0/4 mẫu đạt dù prompt đã có luật, model 7B vẫn kết bằng câu hỏi.
+_ASKING_TO_BE_TOLD = re.compile(
+	r"\b(tell me|can you tell|could you tell|explain|don'?t ask me|i want to hear from you|let'?s talk now)\b", re.IGNORECASE
+)
+_MIN_TOLD_WORDS = 10
+
+
+def _drop_ask_back(reply: dict) -> None:
+	"""Bỏ câu hỏi cuối khi người học nhờ kể. Chỉ bỏ khi phần còn lại đủ dài để là một câu trả lời thật."""
+	sentences = re.split(r"(?<=[.!?])\s+", reply["response_text"].strip())
+	if len(sentences) > 1 and sentences[-1].endswith("?") and len(" ".join(sentences[:-1]).split()) >= _MIN_TOLD_WORDS:
+		reply["response_text"] = " ".join(sentences[:-1])
+
+
+# Tên model/công ty phía sau AI ("Nice to meet you. I'm Qwen."): người học không nên thấy khi AI đang đóng vai bạn học/nhân viên.
+_MODEL_NAME = re.compile(r"\b(Qwen|Llama|ChatGPT|GPT-?\d*|OpenAI|Alibaba|Gemini|Claude|Anthropic|Mistral|Gemma)\b", re.IGNORECASE)
+
+
+def _drop_self_reference(reply: dict) -> None:
+	"""Bỏ câu có nhắc tên model/công ty (đo 2 lần "I'm Qwen" ở phiên bạn học mới). Chỉ bỏ khi còn câu khác, để phản hồi không bao giờ rỗng."""
+	sentences = re.split(r"(?<=[.!?])\s+", reply["response_text"].strip())
+	kept = [sentence for sentence in sentences if not _MODEL_NAME.search(sentence)]
+	if kept and len(kept) < len(sentences):
+		reply["response_text"] = " ".join(kept)
+
+
+# AI đang phục vụ/trả lời mà hỏi ngược người học nên chọn hay gợi ý gì cho CHÍNH NÓ.
+_ROLE_REVERSAL = re.compile(
+	r"\bshould I\b|\bwhat (do|would) you (suggest|recommend)\b|\b(can|could) you (suggest|recommend)\b"
+	r"|\bany (suggestions|recommendations) for me\b|\bdo you think I (should|could)\b",
+	re.IGNORECASE,
+)
+
+
+def _drop_role_reversal(reply: dict) -> None:
+	"""Bỏ câu hỏi cuối kiểu "Which drink do you think I should have?" (đo 2/8 lượt nhờ gợi ý ở Ordering coffee, dù prompt đã cấm).
+
+	Chỉ bỏ khi còn câu khác, để phản hồi không bao giờ rỗng.
+	"""
+	sentences = re.split(r"(?<=[.!?])\s+", reply["response_text"].strip())
+	if len(sentences) > 1 and sentences[-1].endswith("?") and _ROLE_REVERSAL.search(sentences[-1]):
+		reply["response_text"] = " ".join(sentences[:-1])
+
+
+# Người học đang hỏi hoặc nhờ giúp: AI phải trả lời họ, không được đổi chủ đề để "ôn lỗi cũ".
+_ASKING_FOR_HELP = re.compile(
+	r"\?|\b(suggest|recommend|could you|can you|would you|what do you|how about|help me|tell me|your opinion)\b", re.IGNORECASE
+)
+
+
+def _memory_question_allowed(history: list[dict], learner_text: str) -> bool:
+	"""Bộ nhớ lỗi chỉ chen vào 1 lượt trong 3 và không bao giờ khi người học đang hỏi/nhờ.
+
+	Đo trên phiên thật: một lỗi cũ ("beside" -> "besides, it's raining") khiến AI hỏi về thời tiết ở MỌI lượt, kể cả khi người học
+	nhờ gợi ý đồ uống và AI hỏi ngược lại thay vì gợi ý.
+	"""
+	if _ASKING_FOR_HELP.search(learner_text):
+		return False
+	return (len(history) // 2) % 3 == 2  # history = [learner, partner] * số lượt đã xong
 
 
 async def _add_practice_question(reply: dict, scenario_description: str, learner_text: str, past_errors: list[str]) -> None:

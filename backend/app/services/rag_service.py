@@ -1,5 +1,6 @@
 # RAG orchestration: ingest tài liệu (extract+chunk+embed) và truy hồi chunk liên quan cho Chat.
 import asyncio
+import logging
 import uuid
 from pathlib import Path
 
@@ -12,6 +13,8 @@ from app.models.notebook import Document, DocumentChunk
 from app.services import llm_service
 from app.utils.chunking import chunk_document
 from app.utils.text_extraction import EXTRACTORS, extract_text
+
+logger = logging.getLogger(__name__)
 
 # Notebook chỉ nhận tài liệu văn bản: .docx, .doc, .pdf — trích text rồi chunk/embed.
 INGESTIBLE_EXTENSIONS = set(EXTRACTORS)
@@ -42,6 +45,7 @@ async def ingest_document(db: AsyncSession, document: Document) -> None:
 			text, settings.chunk_strategy, settings.chunk_max_words, settings.chunk_overlap_sentences
 		)
 		if not chunks:
+			logger.warning("No extractable text in %s (scanned PDF?)", document.file_path)
 			document.status = "failed"
 			await db.commit()
 			return
@@ -65,6 +69,7 @@ async def ingest_document(db: AsyncSession, document: Document) -> None:
 		document.status = "ready"
 		await db.commit()
 	except Exception:
+		logger.exception("Ingest failed for document %s", document.id)
 		document.status = "failed"
 		await db.commit()
 

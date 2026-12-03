@@ -1,5 +1,6 @@
 // Mini-game từ vựng/phát âm (tài liệu tính năng mục V.1, V.3): Word Rain, Bubble Pop, Word Search, Word Chain,
 // Dictation Racer, Voice Runner. Điểm thưởng tính ở backend (/api/games/*), từ lấy từ kho chủ đề dùng chung.
+import { speak as speakNatural } from "../../tts";
 import React, { useEffect, useRef, useState } from "react";
 import { completeScoreGame, loseHeart, refillHearts, wordChainTurn } from "../../api";
 import { GameWord, loadGameWords, pick, shuffle, useWallet } from "./shared";
@@ -445,13 +446,7 @@ export const DictationRacer: React.FC = () => {
   const [err, setErr] = useState("");
   const fin = useFinish("dictation_racer", setErr);
 
-  const speak = (text: string) => {
-    if (typeof speechSynthesis === "undefined") return;
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = "en-US";
-    speechSynthesis.speak(u);
-  };
+  const speak = (text: string) => void speakNatural(text);
 
   const start = () => {
     if (!words) return;

@@ -1,5 +1,6 @@
 // Trang Listening & Movie Context. Cả 2 tab dùng backend FastAPI thật: Podcast/Dictation (PodcastPanel)
 // và Movie Context nhánh TTS fallback (MovieContextPanel).
+import { speak as speakNatural } from "../tts";
 import React, { useState } from "react";
 import { motion } from "motion/react";
 import { CountdownTimer } from "./CountdownTimer";
@@ -59,15 +60,8 @@ export const ListeningView: React.FC = () => {
     }
   };
 
-  // Đọc to transcript bằng Web Speech API của trình duyệt (không gọi Azure TTS thật).
-  const playTTS = (text: string) => {
-    if ("speechSynthesis" in window) {
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = "en-US";
-      utterance.rate = playbackSpeed;
-      window.speechSynthesis.speak(utterance);
-    }
-  };
+  // Đọc to transcript bằng giọng tự nhiên từ server (Kokoro, xem tts.ts); server lỗi thì rơi về Web Speech của trình duyệt.
+  const playTTS = (text: string) => void speakNatural(text, undefined, playbackSpeed);
 
   return (
     <div className="stagger-in p-6 md:p-10 max-w-7xl mx-auto space-y-8">

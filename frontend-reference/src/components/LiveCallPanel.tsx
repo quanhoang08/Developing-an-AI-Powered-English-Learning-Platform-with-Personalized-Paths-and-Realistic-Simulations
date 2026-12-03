@@ -79,6 +79,10 @@ export const LiveCallPanel: React.FC = () => {
   const [mouthOpen, setMouthOpen] = useState(0);
   const [history, setHistory] = useState<LiveCall[]>([]);
 
+  const [micLevel, setMicLevel] = useState(0);
+  const [micQuiet, setMicQuiet] = useState(false);
+  const micLevelRef = useRef(0);
+  const lastHeardRef = useRef(0);
   const quotaCutRef = useRef(false);
   const socketRef = useRef<WebSocket | null>(null);
   const micRef = useRef<LiveMic | null>(null);
@@ -127,6 +131,9 @@ export const LiveCallPanel: React.FC = () => {
     if (!player) return;
     setMouthOpen(player.level());
     setAiSpeaking(player.speaking);
+    micLevelRef.current *= 0.85; // rơi dần giữa 2 mẩu mic để thanh mức không nhấp nháy
+    setMicLevel(Math.min(1, micLevelRef.current * 8));
+    setMicQuiet(!player.speaking && Date.now() - lastHeardRef.current > 6000);
     rafRef.current = requestAnimationFrame(animate);
   };
 
@@ -164,9 +171,22 @@ export const LiveCallPanel: React.FC = () => {
       const message = JSON.parse(event.data);
       if (message.type === "ready") {
         try {
-          micRef.current = await startLiveMic((chunk) => {
-            if (socket.readyState === WebSocket.OPEN) socket.send(chunk);
-          });
+          lastHeardRef.current = Date.now();
+          micRef.current = await startLiveMic(
+            (chunk) => {
+              if (socket.readyState === WebSocket.OPEN) socket.send(chunk);
+            },
+            true,
+            {
+              onLevel: (rms) => {
+                micLevelRef.current = Math.max(micLevelRef.current, rms);
+                if (rms > 0.01) lastHeardRef.current = Date.now();
+              },
+              // Chỉ Gemini cần cổng này. Nhánh Ollama đã có VAD "strict" ở server (bỏ tiếng vọng nhỏ) cộng AEC của trình duyệt, còn cổng
+              // client thay mẩu mic nhỏ hơn 0,04 RMS bằng số 0 khi loa đang phát: đo trên 33/34 câu thật có 3-35% khung bị xoá giữa câu.
+              suppressEcho: provider === "ollama" ? undefined : () => playerRef.current?.speaking ?? false,
+            },
+          );
         } catch {
           setError("Microphone unavailable. Allow microphone access in your browser and try again.");
           socket.close();
@@ -262,6 +282,14 @@ export const LiveCallPanel: React.FC = () => {
                       : "Listening. Talk anytime."
                     : "Tap to call. No need to press record, just talk."}
             </p>
+            {status === "live" && (
+              <div className="w-40 space-y-1" aria-live="polite">
+                <div className="h-1.5 rounded-full bg-black/10 overflow-hidden" role="meter" aria-label="Microphone level" aria-valuemin={0} aria-valuemax={1} aria-valuenow={micLevel}>
+                  <div className="h-full bg-emerald-500 transition-[width] duration-100" style={{ width: `${Math.round(micLevel * 100)}%` }} />
+                </div>
+                {micQuiet && <p className={`text-[11px] text-center ${theme.muted}`}>Can't hear you. Move closer to the mic or check which microphone is selected.</p>}
+              </div>
+            )}
           </div>
         </div>
 

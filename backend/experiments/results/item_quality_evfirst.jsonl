@@ -1,0 +1,18 @@
+{"model": "lumina-fast-gemma", "transcript": 0, "seconds": 25.54, "n": 5, "valid": 5, "verbatim": [true, true, true, true, true], "positions": [0, 2, 1, 2, 2], "agree": [false, true, false, true, true]}
+{"model": "lumina-fast-gemma", "transcript": 1, "seconds": 22.79, "n": 5, "valid": 5, "verbatim": [true, true, true, true, true], "positions": [2, 1, 2, 2, 1], "agree": [true, true, true, true, false]}
+{"model": "lumina-fast-gemma", "transcript": 2, "seconds": 23.68, "n": 5, "valid": 5, "verbatim": [true, true, true, true, true], "positions": [1, 1, 2, 1, 2], "agree": [true, true, true, true, true]}
+{"model": "lumina-fast-gemma", "transcript": 3, "seconds": 24.47, "n": 5, "valid": 5, "verbatim": [true, true, true, true, true], "positions": [1, 1, 1, 1, 1], "agree": [true, true, true, true, true]}
+{"model": "lumina-fast-gemma", "transcript": 4, "seconds": 24.31, "n": 5, "valid": 5, "verbatim": [true, true, true, true, true], "positions": [1, 2, 2, 2, 2], "agree": [true, true, true, true, true]}
+{"model": "lumina-fast-gemma", "transcript": 5, "seconds": 25.85, "n": 5, "valid": 5, "verbatim": [true, true, true, true, true], "positions": [1, 2, 3, 2, 1], "agree": [false, true, false, true, false]}
+{"model": "lumina-fast-gemma", "transcript": 0, "seconds": 23.85, "n": 5, "valid": 5, "verbatim": [true, true, true, true, true], "positions": [0, 2, 2, 2, 2], "agree": [false, true, true, false, true]}
+{"model": "lumina-fast-gemma", "transcript": 1, "error": "prediction aborted, token repeat limit reached (status code: 500)"}
+{"model": "lumina-fast-gemma", "transcript": 2, "seconds": 13.96, "n": 5, "valid": 5, "verbatim": [true, true, true, true, true], "positions": [1, 1, 2, 2, 2], "agree": [true, true, true, true, true]}
+{"model": "lumina-fast-gemma", "transcript": 3, "seconds": 22.2, "n": 5, "valid": 5, "verbatim": [true, true, true, true, true], "positions": [2, 1, 1, 2, 2], "agree": [false, true, true, true, true]}
+{"model": "lumina-fast-gemma", "transcript": 4, "seconds": 21.45, "n": 5, "valid": 5, "verbatim": [true, true, true, true, true], "positions": [0, 2, 3, 3, 2], "agree": [true, true, true, true, true]}
+{"model": "lumina-fast-gemma", "transcript": 5, "seconds": 24.83, "n": 5, "valid": 5, "verbatim": [true, true, true, true, true], "positions": [1, 2, 2, 2, 1], "agree": [false, true, true, true, false]}
+{"model": "lumina-fast-gemma", "transcript": 0, "seconds": 23.13, "n": 5, "valid": 5, "verbatim": [true, true, true, true, true], "positions": [0, 2, 2, 1, 2], "agree": [false, true, true, true, true]}
+{"model": "lumina-fast-gemma", "transcript": 1, "seconds": 41.64, "n": 5, "valid": 5, "verbatim": [true, true, true, true, true], "positions": [1, 1, 3, 3, 1], "agree": [false, true, true, true, false]}
+{"model": "lumina-fast-gemma", "transcript": 2, "seconds": 23.2, "n": 5, "valid": 5, "verbatim": [true, true, true, true, true], "positions": [1, 1, 2, 1, 1], "agree": [true, true, true, true, true]}
+{"model": "lumina-fast-gemma", "transcript": 3, "seconds": 22.24, "n": 5, "valid": 5, "verbatim": [true, true, true, true, true], "positions": [1, 1, 1, 2, 2], "agree": [false, true, true, true, true]}
+{"model": "lumina-fast-gemma", "transcript": 4, "error": "prediction aborted, token repeat limit reached (status code: 500)"}
+{"model": "lumina-fast-gemma", "transcript": 5, "seconds": 16.23, "n": 5, "valid": 5, "verbatim": [true, true, true, true, true], "positions": [1, 2, 2, 3, 1], "agree": [false, true, true, false, false]}

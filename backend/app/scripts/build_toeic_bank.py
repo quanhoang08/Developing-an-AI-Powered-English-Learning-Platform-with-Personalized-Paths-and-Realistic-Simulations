@@ -37,17 +37,24 @@ async def verified_flags(items: list[dict], provider: str) -> list[bool]:
 def _is_new(item: dict, seen: set[str]) -> bool:
 	"""Không trùng nguyên văn và không gần giống (>= 85% theo difflib) câu nào đã có; cũng loại câu mới đổi vài chữ."""
 	prompt = item["prompt"].lower()
-	if prompt in seen or (item.get("passage") or "")[:80] in seen:
+	passage = (item.get("passage") or "")[:80]
+	# Part 2/5 không có bài đọc (passage rỗng): chuỗi rỗng sau khi thêm 1 bài lọt vào `seen` rồi khớp MỌI câu -> loại hết
+	# các câu sau đó (đó là lý do Part 2/5 luôn dừng sớm). Chỉ so passage khi nó có nội dung.
+	if prompt in seen or (passage and passage in seen):
 		return False
 	return not any(difflib.SequenceMatcher(None, prompt, old).ratio() >= _NEAR_DUPLICATE for old in seen if abs(len(old) - len(prompt)) < 40)
 
 
 def _units(part: int, items: list[dict], flags: list[bool]) -> list[dict]:
-	"""Part 2/5: mỗi câu đạt là 1 unit. Part 6/7: cả bài, chỉ nhận khi >= 2 câu (Part 6: cả 3 chỗ trống) đạt."""
+	"""Part 2/5: mỗi câu đạt là 1 unit. Part 3/4/6/7: cả bài, chỉ nhận khi >= 2 câu đạt.
+	Part 6: bài phải đủ 3 chỗ trống hợp lệ; chỗ không đạt kiểm chứng được điền sẵn đáp án vào bài (keep_verified_blanks,
+	cùng cách luồng sinh trực tiếp làm). Đòi cả 3 chỗ cùng đạt 2 lượt giải thì gần như không bài nào qua (đo: 0/25 lần gọi)."""
 	good = [it for it, ok in zip(items, flags) if ok]
 	if part in (2, 5):
 		return [{"questions": [it]} for it in good]
-	if part == 6 and len(good) == 3 or part in (3, 4, 7) and len(good) >= 2:
+	if part == 6:
+		return [{"questions": toeic_service.keep_verified_blanks(items, good)}] if len(items) == 3 and len(good) >= 2 else []
+	if part in (3, 4, 7) and len(good) >= 2:
 		return [{"questions": good}]
 	return []
 

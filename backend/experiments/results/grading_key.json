@@ -1,0 +1,362 @@
+[
+ {
+  "transcript": 3,
+  "question": "How many people will Green Leaf Catering be providing lunch for?",
+  "options": [
+   "A: Thirty people",
+   "B: Forty people",
+   "C: Fifty people",
+   "D: Twelve people"
+  ],
+  "gen_key": 1,
+  "solver_agrees": true
+ },
+ {
+  "transcript": 1,
+  "question": "Why is the woman waiting for information?",
+  "options": [
+   "She needs to update the sales forecast.",
+   "She’s reviewing the company’s profits.",
+   "She's awaiting marketing figures from Daniel.",
+   "She is preparing a presentation for the team."
+  ],
+  "gen_key": 1,
+  "solver_agrees": false
+ },
+ {
+  "transcript": 4,
+  "question": "Starting when will the new parking rules take effect?",
+  "options": [
+   "A: Immediately, as of today.",
+   "B: Next month.",
+   "C: Next week.",
+   "D: During the next staff meeting."
+  ],
+  "gen_key": 2,
+  "solver_agrees": true
+ },
+ {
+  "transcript": 0,
+  "question": "Why is Tom calling Maria?",
+  "options": [
+   "To congratulate her on the new printer.",
+   "To inform her about a problem with the printer.",
+   "To ask her to clean the printer in the library.",
+   "To schedule a meeting about the printer."
+  ],
+  "gen_key": 1,
+  "solver_agrees": true
+ },
+ {
+  "transcript": 5,
+  "question": "What will the woman provide for the man regarding breakfast?",
+  "options": [
+   "A: A discount voucher for a local restaurant.",
+   "B: Breakfast included in the room rate.",
+   "C: A complimentary coffee and pastry.",
+   "D: Breakfast at a separate table near the harbor view."
+  ],
+  "gen_key": 1,
+  "solver_agrees": true
+ },
+ {
+  "transcript": 0,
+  "question": "What is the main reason the printer is not yet fixed?",
+  "options": [
+   "The technician made a mistake.",
+   "The part for the printer hasn't arrived.",
+   "Maria needs to fix the printer herself.",
+   "The printer is broken beyond repair."
+  ],
+  "gen_key": 1,
+  "solver_agrees": true
+ },
+ {
+  "transcript": 3,
+  "question": "According to the woman, what is the cost per person for the set menu?",
+  "options": [
+   "A: Ten dollars",
+   "B: Fifteen dollars",
+   "C: Fourteen dollars",
+   "D: Twelve dollars"
+  ],
+  "gen_key": 2,
+  "solver_agrees": true
+ },
+ {
+  "transcript": 3,
+  "question": "How many people will be having lunch?",
+  "options": [
+   "Thirty.",
+   "Fifty.",
+   "Forty.",
+   "Twelve."
+  ],
+  "gen_key": 2,
+  "solver_agrees": true
+ },
+ {
+  "transcript": 1,
+  "question": "Who is joining the board meeting as guests?",
+  "options": [
+   "Eight bank employees.",
+   "Ten marketing staff.",
+   "Two guests from the bank.",
+   "The board members only."
+  ],
+  "gen_key": 3,
+  "solver_agrees": false
+ },
+ {
+  "transcript": 1,
+  "question": "What is the woman waiting for to complete the budget report?",
+  "options": [
+   "The sales figures from Sarah",
+   "The marketing figures from Daniel",
+   "The attendance list from John",
+   "The final approval from the CEO"
+  ],
+  "gen_key": 1,
+  "solver_agrees": true
+ },
+ {
+  "transcript": 0,
+  "question": "Where should Maria use the printer if she needs to print a large document?",
+  "options": [
+   "In the third floor office.",
+   "In the library.",
+   "At Tom’s office.",
+   "At the technician’s office."
+  ],
+  "gen_key": 1,
+  "solver_agrees": true
+ },
+ {
+  "transcript": 0,
+  "question": "Where should Maria print large documents for the client meeting?",
+  "options": [
+   "In the third floor printer.",
+   "In the library printer.",
+   "At Tom’s office.",
+   "At the client’s office."
+  ],
+  "gen_key": 1,
+  "solver_agrees": true
+ },
+ {
+  "transcript": 0,
+  "question": "What is the reason for the delay in fixing the printer?",
+  "options": [
+   "The technician is unavailable.",
+   "The part needed for the repair hasn't arrived.",
+   "Maria needs to fix the printer herself.",
+   "The printer is broken beyond repair."
+  ],
+  "gen_key": 1,
+  "solver_agrees": true
+ },
+ {
+  "transcript": 4,
+  "question": "According to the announcement, where should visitors park?",
+  "options": [
+   "A: In the west lot.",
+   "B: At the front desk.",
+   "C: In the east lot.",
+   "D: Wherever there is space."
+  ],
+  "gen_key": 2,
+  "solver_agrees": true
+ },
+ {
+  "transcript": 4,
+  "question": "When will the fire drill take place?",
+  "options": [
+   "Tuesday at 10:00 AM",
+   "Wednesday at 2:00 PM",
+   "Thursday at 9:30 AM",
+   "Friday at 1:00 PM"
+  ],
+  "gen_key": 1,
+  "solver_agrees": true
+ },
+ {
+  "transcript": 5,
+  "question": "What did the woman offer to do regarding the man's luggage?",
+  "options": [
+   "She offered to clean his room.",
+   "She offered to help him find a taxi.",
+   "She would have a porter carry his bags.",
+   "She would give him a discount on his stay."
+  ],
+  "gen_key": 2,
+  "solver_agrees": true
+ },
+ {
+  "transcript": 3,
+  "question": "What does the man request the catering company to send him?",
+  "options": [
+   "A: A detailed menu with all available options",
+   "B: The total cost of the lunch order",
+   "C: A quote for the order by email",
+   "D: Confirmation that they can accommodate all dietary requirements"
+  ],
+  "gen_key": 2,
+  "solver_agrees": true
+ },
+ {
+  "transcript": 4,
+  "question": "Why do employees need to register their cars next week?",
+  "options": [
+   "To receive a parking permit.",
+   "Because they will be using the west lot.",
+   "To register their cars at the front desk.",
+   "To pay for parking fees."
+  ],
+  "gen_key": 2,
+  "solver_agrees": false
+ },
+ {
+  "transcript": 4,
+  "question": "What is the main purpose of the staff meeting?",
+  "options": [
+   "To announce a new product launch.",
+   "To discuss parking regulations and a fire drill.",
+   "To celebrate the company's profits.",
+   "To train employees on new software."
+  ],
+  "gen_key": 1,
+  "solver_agrees": true
+ },
+ {
+  "transcript": 1,
+  "question": "Who is joining the board meeting?",
+  "options": [
+   "Only the board members.",
+   "The marketing team.",
+   "Two guests from the bank.",
+   "Daniel and his colleagues."
+  ],
+  "gen_key": 2,
+  "solver_agrees": true
+ },
+ {
+  "transcript": 0,
+  "question": "What does Tom suggest Maria do if she needs to print a large document for a client meeting?",
+  "options": [
+   "Use the printer on the second floor.",
+   "Print it herself in the library.",
+   "Send it to Tom to print downstairs.",
+   "Wait until the printer is fixed on Monday."
+  ],
+  "gen_key": 2,
+  "solver_agrees": true
+ },
+ {
+  "transcript": 5,
+  "question": "Why did the man receive a key card for a single room instead of a double room?",
+  "options": [
+   "He requested a standard room.",
+   "There was a problem with the booking system.",
+   "evidence_quote: \"the key card you gave me opens a single room.\"",
+   "He wanted to stay in a smaller room for privacy.\""
+  ],
+  "gen_key": 1,
+  "solver_agrees": false
+ },
+ {
+  "transcript": 3,
+  "question": "What is the date the man wants the lunch delivered?",
+  "options": [
+   "A: June twelfth",
+   "B: June thirteenth",
+   "C: July twelfth",
+   "D: July thirteenth"
+  ],
+  "gen_key": 0,
+  "solver_agrees": true
+ },
+ {
+  "transcript": 4,
+  "question": "What is the first announcement made at the meeting?",
+  "options": [
+   "A: There will be a new company policy.",
+   "B: Employees must register their cars.",
+   "C: The sales figures for the last quarter are announced.",
+   "D: A team-building activity has been planned."
+  ],
+  "gen_key": 1,
+  "solver_agrees": true
+ },
+ {
+  "transcript": 1,
+  "question": "What does the man ask the woman to bring to the meeting?",
+  "options": [
+   "Five printed reports.",
+   "Ten printed copies.",
+   "Twelve printed brochures.",
+   "Eight digital documents."
+  ],
+  "gen_key": 1,
+  "solver_agrees": true
+ },
+ {
+  "transcript": 2,
+  "question": "Where should passengers with connecting flights go?",
+  "options": [
+   "To the cafe for free coffee and sandwiches.",
+   "To gate twelve to board the flight.",
+   "To the service desk near gate ten.",
+   "To the baggage claim area."
+  ],
+  "gen_key": 2,
+  "solver_agrees": true
+ },
+ {
+  "transcript": 0,
+  "question": "What did the technician initially say about the printer's repair?",
+  "options": [
+   "The printer would be fixed by Wednesday.",
+   "The printer would be fixed by Thursday.",
+   "The printer would be fixed immediately.",
+   "The printer needed a new cartridge."
+  ],
+  "gen_key": 1,
+  "solver_agrees": false
+ },
+ {
+  "transcript": 2,
+  "question": "Where can passengers with connecting flights go to make changes?",
+  "options": [
+   "Gate twelve",
+   "The cafe",
+   "Near gate ten",
+   "Service desk fifteen"
+  ],
+  "gen_key": 2,
+  "solver_agrees": true
+ },
+ {
+  "transcript": 3,
+  "question": "What is the purpose of the phone call?",
+  "options": [
+   "To order a birthday cake.",
+   "To arrange lunch for a training day.",
+   "To complain about a previous catering service.",
+   "To discuss wedding arrangements."
+  ],
+  "gen_key": 1,
+  "solver_agrees": true
+ },
+ {
+  "transcript": 1,
+  "question": "What does the man tell the woman to bring to the meeting?",
+  "options": [
+   "Five printed copies.",
+   "Twelve printed copies.",
+   "Ten printed copies.",
+   "Just the report."
+  ],
+  "gen_key": 3,
+  "solver_agrees": false
+ }
+]

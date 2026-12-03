@@ -1,6 +1,7 @@
 // Trang Reading: Skim & Scan (passage thật hoặc AI-sinh) + Classic Mode (backend thật) +
 // tra từ tương tác. passage/wordData khởi tạo bằng nội dung demo, được thay bằng dữ liệu
 // thật ngay khi 1 trong 2 luồng trên chạy thành công.
+import { speak as speakNatural } from "../tts";
 import React, { useState } from "react";
 import { VocabWord } from "../types";
 import { CountdownTimer } from "./CountdownTimer";
@@ -252,14 +253,8 @@ Furthermore, the ethical implications surrounding data privacy remain deeply con
     }
   };
 
-  // Đọc to 1 từ bằng Web Speech API của trình duyệt (không qua backend/Azure TTS).
-  const playTTS = (text: string) => {
-    if ("speechSynthesis" in window) {
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = "en-US";
-      window.speechSynthesis.speak(utterance);
-    }
-  };
+  // Đọc to bằng giọng tự nhiên từ server (Kokoro, xem tts.ts); server lỗi thì rơi về Web Speech của trình duyệt.
+  const playTTS = (text: string) => void speakNatural(text);
 
   // Helper to highlight interactive vocabulary in paragraph text
   const renderInteractivePassage = (content: string) => {

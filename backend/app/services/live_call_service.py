@@ -176,6 +176,16 @@ async def _converse_gemini(
 		system_instruction=build_system_prompt(user.target_level, scenario, persona),
 		input_audio_transcription=types.AudioTranscriptionConfig(),
 		output_audio_transcription=types.AudioTranscriptionConfig(),
+		# Mặc định của Gemini cắt lượt quá sớm với giọng nhỏ / người học còn ngập ngừng: bắt đầu nghe nhạy hơn,
+		# đợi 1800ms im lặng mới coi là nói xong, và giữ 300ms trước lúc phát hiện để không mất âm đầu từ.
+		realtime_input_config=types.RealtimeInputConfig(
+			automatic_activity_detection=types.AutomaticActivityDetection(
+				start_of_speech_sensitivity=types.StartSensitivity.START_SENSITIVITY_HIGH,
+				end_of_speech_sensitivity=types.EndSensitivity.END_SENSITIVITY_LOW,
+				prefix_padding_ms=300,
+				silence_duration_ms=1800,  # 900ms vẫn cắt khi người học dừng nghĩ từ giữa câu
+			)
+		),
 	)
 	client = genai.Client(api_key=settings.google_api_key)
 	async with client.aio.live.connect(model=settings.gemini_live_model, config=config) as session:

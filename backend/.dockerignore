@@ -1,0 +1,5 @@
+# storage/ được mount bằng volume (docker-compose.yml); không đưa vào build context
+# (chứa model whisper với symlink blob làm build lỗi "invalid file request" trên Windows).
+storage/
+__pycache__/
+*.pyc

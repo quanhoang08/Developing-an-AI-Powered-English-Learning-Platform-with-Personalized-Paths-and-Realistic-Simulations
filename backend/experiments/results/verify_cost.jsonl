@@ -1,0 +1,18 @@
+{"transcript": 0, "gen_s": 92.73, "verify_s": 14.96, "n_in": 7, "n_out": 5, "fallback": false, "agree_before": [true, true, true, true, false], "agree_after": [true, true, true, true, true]}
+{"transcript": 1, "gen_s": 65.39, "verify_s": 26.31, "n_in": 7, "n_out": 4, "fallback": false, "agree_before": [true, false, false, false, true], "agree_after": [true, true, false, true]}
+{"transcript": 2, "gen_s": 88.17, "verify_s": 17.66, "n_in": 6, "n_out": 5, "fallback": false, "agree_before": [true, true, true, true, true], "agree_after": [true, true, true, true, true]}
+{"transcript": 3, "gen_s": 45.64, "verify_s": 7.93, "n_in": 7, "n_out": 5, "fallback": false, "agree_before": [true, true, false, true, true], "agree_after": [true, true, true, true, true]}
+{"transcript": 4, "gen_s": 21.66, "verify_s": 6.76, "n_in": 7, "n_out": 5, "fallback": false, "agree_before": [true, true, true, false, true], "agree_after": [true, true, true, true, true]}
+{"transcript": 5, "gen_s": 32.44, "verify_s": 6.91, "n_in": 7, "n_out": 5, "fallback": false, "agree_before": [true, true, true, true, true], "agree_after": [true, true, true, true, true]}
+{"transcript": 0, "gen_s": 36.26, "verify_s": 5.18, "n_in": 7, "n_out": 5, "fallback": false, "agree_before": [true, true, false, true, true], "agree_after": [true, true, true, false, true]}
+{"transcript": 1, "gen_s": 23.9, "verify_s": 6.21, "n_in": 7, "n_out": 5, "fallback": false, "agree_before": [true, false, false, true, true], "agree_after": [true, false, true, true, true]}
+{"transcript": 2, "gen_s": 27.13, "verify_s": 3.66, "n_in": 6, "n_out": 5, "fallback": false, "agree_before": [true, true, true, true, true], "agree_after": [true, true, true, true, true]}
+{"transcript": 3, "gen_s": 21.63, "verify_s": 6.58, "n_in": 7, "n_out": 5, "fallback": false, "agree_before": [true, true, true, true, true], "agree_after": [true, true, true, true, true]}
+{"transcript": 4, "gen_s": 25.47, "verify_s": 6.05, "n_in": 7, "n_out": 4, "fallback": false, "agree_before": [true, true, false, true, false], "agree_after": [true, true, true, true]}
+{"transcript": 5, "gen_s": 23.93, "verify_s": 5.0, "n_in": 7, "n_out": 5, "fallback": false, "agree_before": [true, true, true, true, true], "agree_after": [true, true, true, true, true]}
+{"transcript": 0, "gen_s": 33.09, "verify_s": 7.62, "n_in": 7, "n_out": 5, "fallback": false, "agree_before": [true, true, true, true, true], "agree_after": [true, true, true, true, true]}
+{"transcript": 1, "gen_s": 17.72, "verify_s": 4.3, "n_in": 7, "n_out": 5, "fallback": false, "agree_before": [true, false, true, true, true], "agree_after": [true, true, true, true, true]}
+{"transcript": 2, "gen_s": 21.02, "verify_s": 3.71, "n_in": 6, "n_out": 5, "fallback": false, "agree_before": [true, true, true, true, true], "agree_after": [true, true, true, true, true]}
+{"transcript": 3, "gen_s": 18.88, "verify_s": 4.23, "n_in": 7, "n_out": 5, "fallback": false, "agree_before": [true, true, true, true, true], "agree_after": [true, true, true, true, true]}
+{"transcript": 4, "gen_s": 20.03, "verify_s": 4.31, "n_in": 6, "n_out": 5, "fallback": false, "agree_before": [true, true, true, true, true], "agree_after": [true, true, true, true, true]}
+{"transcript": 5, "gen_s": 22.3, "verify_s": 4.45, "n_in": 7, "n_out": 5, "fallback": false, "agree_before": [false, false, true, true, true], "agree_after": [false, true, true, true, false]}

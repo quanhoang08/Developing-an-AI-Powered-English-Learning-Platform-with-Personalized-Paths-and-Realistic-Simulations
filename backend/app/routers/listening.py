@@ -1,3 +1,4 @@
+import logging
 from pathlib import Path
 from uuid import UUID
 
@@ -6,6 +7,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_current_user
+from app.core.errors import ai_http_error
 from app.database import get_db
 from app.models.user import User
 from app.schemas.listening import (
@@ -245,9 +247,9 @@ async def create_comprehension(
 	except ValueError as error:
 		_raise_business_error(error)
 	except AIServiceError as error:
-		raise HTTPException(
-			status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(error)
-		) from error
+		# Trước đây trả 503 + chuỗi trơn, không log: lỗi 503 gặp một lần khi đo web không còn dấu vết để biết là timeout, JSON hỏng hay Ollama tắt.
+		logging.getLogger(__name__).warning("comprehension failed code=%s: %s", error.code, error)
+		raise ai_http_error(error) from error
 	return ComprehensionResponse(attempt_id=str(attempt.id), questions=questions)
 
 

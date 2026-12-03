@@ -1,6 +1,7 @@
 // Bọc 1 vùng văn bản: rê chuột vào từ bất kỳ → tooltip nghĩa (EN + VI) và nút lưu vào từ vựng.
 // Chỉ dùng ở Reading (passage từ tài liệu người dùng upload) và Writing (bài đã được AI sửa);
 // các vùng khác của web cố ý không bọc để tránh tra nghĩa ngoài ý muốn.
+import { speak as speakNatural } from "../tts";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { getAccessToken, lookupWord, saveVocabulary } from "../api";
 import { LookupData, lookupDefinition } from "../dictionary";
@@ -169,13 +170,7 @@ export const WordHoverLookup: React.FC<Props> = ({ children, enabled = true, cla
     }, HOVER_DELAY_MS);
   };
 
-  const speak = (word: string) => {
-    if ("speechSynthesis" in window) {
-      const utterance = new SpeechSynthesisUtterance(word);
-      utterance.lang = "en-US";
-      window.speechSynthesis.speak(utterance);
-    }
-  };
+  const speak = (word: string) => void speakNatural(word);
 
   const play = () => {
     if (!target) return;

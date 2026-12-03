@@ -135,3 +135,99 @@ def test_practice_question_replaces_trailing_ai_question(monkeypatch) -> None:
 	same = {"response_text": "Great."}
 	asyncio.run(speaking_service._add_practice_question(same, "class", "hi", []))  # không có lỗi cũ: giữ nguyên
 	assert same["response_text"] == "Great."
+
+
+def test_memory_question_only_every_third_turn_and_never_when_learner_asks():
+	from app.services import speaking_service
+
+	def turns(count: int) -> list[dict]:
+		return [{"role": role, "content": "x"} for _ in range(count) for role in ("learner", "partner")]
+
+	allowed = speaking_service._memory_question_allowed
+	# Chỉ lượt thứ 3, 6...: lỗi cũ không còn bị hỏi lại ở mọi lượt (từng khiến AI hỏi thời tiết liên tục).
+	assert [allowed(turns(done), "I like music.") for done in range(6)] == [False, False, True, False, False, True]
+	# Người học đang hỏi hoặc nhờ gợi ý: không bao giờ chen câu hỏi ôn lỗi.
+	assert not allowed(turns(2), "Could you give me some suggestions?")
+	assert not allowed(turns(2), "What do you think about it")
+
+
+def test_drop_role_reversal_removes_only_a_trailing_question_asking_the_learner_to_choose_for_the_ai() -> None:
+	from app.services import speaking_service
+
+	reversed_reply = {"response_text": "I'd suggest an iced latte or a cold brew. Which drink do you think I should have?"}
+	speaking_service._drop_role_reversal(reversed_reply)
+	assert reversed_reply["response_text"] == "I'd suggest an iced latte or a cold brew."
+
+	normal = {"response_text": "I'd suggest an iced latte. What do you usually enjoy?"}  # hỏi về sở thích của người học: giữ
+	speaking_service._drop_role_reversal(normal)
+	assert normal["response_text"] == "I'd suggest an iced latte. What do you usually enjoy?"
+
+	only = {"response_text": "What do you suggest?"}  # chỉ có một câu: không bao giờ để phản hồi rỗng
+	speaking_service._drop_role_reversal(only)
+	assert only["response_text"] == "What do you suggest?"
+
+
+def test_drop_self_reference_removes_sentences_naming_the_model_but_never_empties_the_reply() -> None:
+	from app.services import speaking_service
+
+	leaked = {"response_text": "Hi there! Nice to meet you. I'm Qwen. We must be in a lot of the same classes, right?"}
+	speaking_service._drop_self_reference(leaked)
+	assert leaked["response_text"] == "Hi there! Nice to meet you. We must be in a lot of the same classes, right?"
+
+	clean = {"response_text": "Hi, I'm Linh. Nice to meet you."}  # tên người thông thường: giữ
+	speaking_service._drop_self_reference(clean)
+	assert clean["response_text"] == "Hi, I'm Linh. Nice to meet you."
+
+	only = {"response_text": "I'm Qwen, made by Alibaba Cloud."}  # chỉ có một câu: không bao giờ để phản hồi rỗng
+	speaking_service._drop_self_reference(only)
+	assert only["response_text"] == "I'm Qwen, made by Alibaba Cloud."
+
+
+def test_generate_clean_reply_regenerates_once_when_filters_leave_a_near_empty_reply(monkeypatch) -> None:
+	from app.services import llm_service, speaking_service
+
+	replies = iter(
+		[
+			{"response_text": "Sure! Which drink do you think I should have?"},  # bộ lọc đảo vai bỏ câu hỏi -> chỉ còn "Sure!"
+			{"response_text": "I'd suggest the mango smoothie or the iced tea."},
+		]
+	)
+	calls = []
+
+	async def fake_turn(*args, **kwargs) -> dict:
+		calls.append(1)
+		return next(replies)
+
+	monkeypatch.setattr(llm_service, "generate_conversation_turn", fake_turn)
+	reply = asyncio.run(speaking_service._generate_clean_reply({"description": "d"}, [], "suggest", None, [], None, False))
+	assert reply["response_text"] == "I'd suggest the mango smoothie or the iced tea."
+	assert len(calls) == 2
+
+	calls.clear()
+	replies = iter([{"response_text": "I'd suggest the mango smoothie or the iced tea."}])
+	reply = asyncio.run(speaking_service._generate_clean_reply({"description": "d"}, [], "suggest", None, [], None, False))
+	assert len(calls) == 1  # đủ dài: không sinh lại
+
+
+def test_drop_ask_back_keeps_a_real_answer_and_drops_only_the_trailing_question() -> None:
+	from app.services import speaking_service
+
+	told = {"response_text": "Vietnam fought against France before the American war, ending at Dien Bien Phu in 1954. Do you want more?"}
+	speaking_service._drop_ask_back(told)
+	assert told["response_text"] == "Vietnam fought against France before the American war, ending at Dien Bien Phu in 1954."
+
+	thin = {"response_text": "Sure, I can share a bit. Which era do you like?"}  # phần còn lại quá ngắn: giữ để _generate_clean_reply sinh lại
+	speaking_service._drop_ask_back(thin)
+	assert thin["response_text"] == "Sure, I can share a bit. Which era do you like?"
+	assert speaking_service._ASKING_TO_BE_TOLD.search("I want to hear from you. Don't ask me.")
+
+
+def test_chosen_item_found_only_when_the_learner_picks_something_not_when_asking_for_suggestions() -> None:
+	from app.services import speaking_service
+
+	chosen = speaking_service._chosen_item
+	assert chosen("Maybe how about a matcha latte?") == "matcha latte"
+	assert chosen("I'll take the iced tea, please.") == "iced tea"
+	assert chosen("I would like a coffee and a cake.") == "coffee"
+	assert chosen("I would like some cold drinks. Could you give me some suggestions?") is None
+	assert chosen("I like science and math.") is None

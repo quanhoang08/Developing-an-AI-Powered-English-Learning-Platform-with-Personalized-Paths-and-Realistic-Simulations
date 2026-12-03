@@ -3,7 +3,10 @@
 # Gemini (generate_content + embed_content) chỉ chạy khi provider="gemini" (vd chọn ở chat) hoặc
 # EMBEDDING_PROVIDER=gemini. Không dùng LangChain
 # (xem lumina_context.md mục 3.12 về khoảng hở tài liệu-vs-code liên quan).
+import asyncio
 import json
+import logging
+import random
 import re
 import time
 
@@ -16,6 +19,13 @@ from starlette.concurrency import run_in_threadpool
 
 from app.core.config import get_settings
 from app.utils.language import language_name
+
+logger = logging.getLogger(__name__)
+# App chưa cấu hình logging (INFO bị nuốt). Bật riêng logger này để thấy dòng "ollama <model> total=... load=..." trong `docker logs`,
+# mà không kéo theo INFO ồn ào của thư viện khác.
+logger.setLevel(logging.INFO)
+if not logger.handlers:
+	logger.addHandler(logging.StreamHandler())
 
 
 class AIServiceError(Exception):
@@ -92,7 +102,7 @@ _RUBRIC_GRADING_SCHEMA = {
 		"overall_score": {"type": "integer"},
 		"cefr_level": {"type": "string"},
 		"ielts_band": {"type": "string"},
-		"insights": {"type": "array", "items": _INSIGHT_ITEM_SCHEMA},
+		"insights": {"type": "array", "items": _INSIGHT_ITEM_SCHEMA, "maxItems": 5},
 	},
 	"required": [
 		"task_response",
@@ -151,6 +161,26 @@ _TFNG_QUESTIONS_SCHEMA = {
 					"explanation": {"type": "string"},
 				},
 				"required": ["statement", "answer", "explanation"],
+			},
+		}
+	},
+	"required": ["questions"],
+}
+
+_LISTENING_CORE_SCHEMA = {
+	"type": "object",
+	"properties": {
+		"questions": {
+			"type": "array",
+			"items": {
+				"type": "object",
+				"properties": {
+					"question": {"type": "string"},
+					"options": {"type": "array", "items": {"type": "string"}},
+					"correct_index": {"type": "integer"},
+					"evidence_quote": {"type": "string"},
+				},
+				"required": ["question", "options", "correct_index", "evidence_quote"],
 			},
 		}
 	},
@@ -279,6 +309,168 @@ def _ollama_error(error: Exception) -> AIServiceError:
 _OLLAMA_ERRORS = (ollama.ResponseError, ConnectionError, httpx.HTTPError, json.JSONDecodeError)
 
 
+def _exact_questions(schema: dict, count: int) -> dict:
+	"""Schema {"questions": [...]} buộc đúng `count` phần tử. Cho phép mảng rỗng thì model đôi khi trả [] cho cả đề
+	(đo: TFNG ra [] sau 1.4s, người học thấy bài trống). minItems/maxItems được gỡ lại ở nhánh Gemini."""
+	array = {**schema["properties"]["questions"], "minItems": count, "maxItems": count}
+	return {**schema, "properties": {**schema["properties"], "questions": array}}
+
+
+def _fast_model() -> str:
+	return get_settings().ollama_fast_model_name
+
+
+def _fast_json(prompt: str, schema: dict, temperature: float | None = None) -> dict:
+	"""Sinh nội dung bài học bằng model nhanh (gemma3:4b tuỳ biến): đo trên 7 tác vụ sinh bài tổng 66s so với 121s của qwen2.5:7b,
+	mỗi tác vụ <= 15.5s. Chỉ dùng cho tác vụ SINH; chấm điểm/đánh giá giữ model mạnh hơn (judge_*, grade_*, check_grammar)."""
+	try:
+		return _generate_json(prompt, schema, None, temperature, _fast_model())
+	except AIServiceError as error:
+		# Đo: ở temperature thấp (0.1) gemma đôi khi lặp token ("token repeat limit") hoặc cụt JSON, và vì gần như tất định nên thử lại
+		# y hệt sẽ hỏng y hệt (TFNG 2/6 lần). Thử lại MỘT lần với temperature cao hơn; lỗi khác (Ollama tắt, timeout) thì báo ngay.
+		if error.code not in ("ai_bad_output", "ai_unavailable"):
+			raise
+		return _generate_json(prompt, schema, None, min(1.0, (temperature if temperature is not None else 0.7) + 0.4), _fast_model())
+
+
+_MARKDOWN_EMPHASIS = re.compile(r"(\*{1,3}|_{2})([^*_\n]+)\1")
+
+
+def _fast_text(prompt: str) -> str:
+	# gemma hay in đậm từ khoá bằng **...** dù prompt bảo chỉ trả văn bản thuần; UI hiện nguyên dấu sao nên gỡ ở đây.
+	return _MARKDOWN_EMPHASIS.sub(r"\2", _generate_text(prompt, None, _fast_model())).strip()
+
+
+def _shuffle_key(question: dict, index_key: str) -> dict:
+	"""Xáo thứ tự 4 lựa chọn và cập nhật chỉ số đáp án. Model sinh lệch vị trí đáp án (đo ở experiments/run_item_quality.py), nên đề
+	trả cho người học phải có vị trí đáp án đều; trap_note/explanation tham chiếu lựa chọn theo nội dung nên không bị ảnh hưởng."""
+	options = question.get("options")
+	if not isinstance(options, list) or len(options) != 4 or not isinstance(question.get(index_key), int) or not 0 <= question[index_key] < 4:
+		return question
+	order = random.sample(range(4), 4)
+	return {**question, "options": [options[i] for i in order], index_key: order.index(question[index_key])}
+
+
+_GLUED_OPTIONS = re.compile(r"[”\"]\s*,\s*[“\"]")
+
+
+def _split_glued_options(question: dict) -> dict:
+	"""gemma đôi khi gộp nhiều lựa chọn vào một chuỗi kiểu 'A”, “B”, “C' (đo: 3/7 câu của một lượt bị loại vì mảng chỉ còn 1-3 phần tử).
+	Tách lại theo thứ tự (nên correct_index vẫn đúng) và chỉ nhận khi ra đúng 4 lựa chọn."""
+	options = question.get("options")
+	if not isinstance(options, list) or len(options) == 4 or not all(isinstance(o, str) for o in options):
+		return question
+	parts = [p.strip(" “”\"") for o in options for p in _GLUED_OPTIONS.split(o)]
+	return {**question, "options": parts} if len(parts) == 4 and all(parts) else question
+
+
+_OPTION_LABEL = re.compile(r"^\(?[A-Da-d][.):]\s+")
+
+
+def _clean_options(question: dict) -> dict:
+	"""Tách lựa chọn bị gộp và bỏ nhãn chữ cái model tự thêm vào nội dung ('b) A training day', 'B: Fifteen'; đo 12/184 lựa chọn): UI đã tự đánh nhãn."""
+	question = _split_glued_options(question)
+	options = question.get("options")
+	if not isinstance(options, list) or not all(isinstance(o, str) for o in options):
+		return question
+	return {**question, "options": [_OPTION_LABEL.sub("", o) or o for o in options]}
+
+
+async def _verified_mcq(questions: list[dict], passage: str, prompt_key: str, index_key: str, want: int) -> list[dict]:
+	"""Kiểm chứng đáp án câu trắc nghiệm do model nhỏ sinh: cho model giải lại (lựa chọn đã xáo, không thấy đáp án) và chỉ giữ câu có
+	đúng 1 lựa chọn chấp nhận được trùng đáp án sinh. Đọc thủ công đầu ra gemma3:4b thấy ~1/5 câu nghe sai khoá (vd đáp án không có trong
+	hội thoại); model nào cũng có tỉ lệ này nên cần kiểm chứng. Lỗi/timeout lúc giải hoặc quá ít câu đạt: trả bản chưa kiểm chứng
+	thay vì bắt người học chờ thêm hay nhận bài rỗng."""
+	questions = [_clean_options(q) for q in questions]
+	valid = [
+		q for q in questions
+		if len(q.get("options") or []) == 4 and isinstance(q.get(index_key), int) and 0 <= q[index_key] < 4
+		and len({str(o).strip().lower() for o in q["options"]}) == 4
+	]
+	if not valid:
+		return [_shuffle_key(q, index_key) for q in questions[:want]]
+	items = []
+	for q in valid:
+		order = random.sample(range(4), 4)  # xáo để model giải không thiên vị vị trí đáp án sinh
+		items.append({"prompt": q[prompt_key], "passage": passage, "options": [q["options"][i] for i in order], "correct_index": order.index(q[index_key])})
+	try:
+		answers = await solve_toeic_items(items, None, _fast_model())
+	except AIServiceError:
+		return [_shuffle_key(q, index_key) for q in valid[:want]]
+	kept = [q for q, item, answer in zip(valid, items, answers) if set(answer) == {item["correct_index"]}]
+	if len(kept) >= min(3, want):
+		return [_shuffle_key(q, index_key) for q in kept[:want]]
+	logger.warning("verify kept %d/%d questions; returning unverified", len(kept), len(valid))
+	return [_shuffle_key(q, index_key) for q in valid[:want]]
+
+
+async def _questions_in_two_halves(prompt: str, schema: dict, total: int, temperature: float) -> list[dict]:
+	"""Sinh `total` câu bằng 2 lời gọi SONG SONG, mỗi lời gọi lo một nửa văn bản. Tốc độ sinh bị giới hạn bởi băng thông bộ nhớ GPU nên
+	2 luồng đồng thời gần như không chậm hơn 1 (đo gemma3:4b: 1 luồng 3.1s, 2 luồng 3.7s cho gấp đôi token), thời gian sinh còn ~một nửa.
+	Mỗi nửa bám một nửa văn bản nên hai lượt không trùng câu và đề phủ đều bài; câu trùng chữ vẫn bị loại. Cần OLLAMA_NUM_PARALLEL >= 2
+	(không có thì Ollama xếp hàng, chậm bằng cách cũ chứ không sai)."""
+	first = (total + 1) // 2
+	focus = ("the FIRST half", "the SECOND half")
+	batches = await asyncio.gather(*(
+		run_in_threadpool(_fast_json, f"{prompt}\n\nWrite exactly {count} questions, all about {focus[n]} of the text only.", _exact_questions(schema, count), temperature)
+		for n, count in enumerate((first, total - first))
+	))
+	seen: set[str] = set()
+	merged = []
+	for batch in batches:
+		for q in batch["questions"]:
+			key = " ".join(str(q.get("question") or q.get("question_text") or "").lower().split())
+			if key not in seen:
+				seen.add(key)
+				merged.append(q)
+	return merged
+
+
+async def warm_fast_model() -> None:
+	"""Nạp sẵn model nhanh lúc API khởi động: lần dùng đầu nạp model mất 6-20s (đo), người học không nên chịu việc đó. Lỗi thì bỏ qua."""
+	settings = get_settings()
+	if settings.llm_provider != "ollama":
+		return
+
+	def load() -> None:
+		ollama.Client(host=settings.ollama_base_url, timeout=120).generate(model=_fast_model(), prompt="", keep_alive=_OLLAMA_KEEP_ALIVE)
+
+	try:
+		await run_in_threadpool(load)
+	except Exception as error:  # noqa: BLE001 — Ollama tắt/chưa có model: bỏ qua, lần gọi đầu sẽ tự nạp và tự lùi về model mặc định
+		logger.info("could not warm fast model: %s", error)
+
+
+async def warm_writing_model() -> None:
+	"""Nạp sẵn model chấm Writing khi đề vừa tạo xong: người học còn mất vài phút viết bài, nạp lúc đó thay vì lúc bấm Nộp (đo 9-66s)."""
+	settings = get_settings()
+	if settings.llm_provider != "ollama":
+		return
+
+	def load() -> None:
+		ollama.Client(host=settings.ollama_base_url, timeout=120).generate(
+			model=settings.ollama_writing_model_name, prompt="", keep_alive=_OLLAMA_KEEP_ALIVE
+		)
+
+	try:
+		await run_in_threadpool(load)
+	except Exception as error:  # noqa: BLE001 — chỉ là tối ưu: lỗi thì lần chấm sẽ tự nạp
+		logger.info("could not warm writing model: %s", error)
+
+
+def _log_timing(model: str, response) -> None:
+	"""Ghi thời gian từng lần gọi Ollama (nạp model / đọc prompt / sinh chữ) để biết chậm ở đâu khi người học than "tạo lâu"."""
+	try:
+		seconds = lambda value: (value or 0) / 1e9  # noqa: E731 — Ollama trả nanosecond
+		logger.info(
+			"ollama %s total=%.1fs load=%.1fs prompt=%dtok eval=%dtok %.1ftok/s",
+			model, seconds(response.total_duration), seconds(response.load_duration), response.prompt_eval_count or 0,
+			response.eval_count or 0, (response.eval_count or 0) / max(seconds(response.eval_duration), 1e-9),
+		)
+	except Exception:  # noqa: BLE001 — chỉ là log, không được làm hỏng lần gọi
+		pass
+
+
 def _call_ollama_json(
 	prompt: str,
 	schema: dict,
@@ -302,37 +494,50 @@ def _call_ollama_json(
 			keep_alive=_OLLAMA_KEEP_ALIVE,
 			options=options,
 		)
+		_log_timing(model or settings.ollama_model_name, response)
 		return json.loads(response.message.content)
 	except _OLLAMA_ERRORS as error:
 		# Loi thong nhat voi nhanh Gemini de caller chi can bat 1 loai AIServiceError (kem code).
 		raise _ollama_error(error) from error
 
 
-def _call_ollama_text(prompt: str) -> str:
+def _call_ollama_text(prompt: str, model: str | None = None) -> str:
+	"""model: model tùy biến riêng của tác vụ (vd ollama_fast_model_name); chưa tạo thì lùi về ollama_model_name."""
 	settings = get_settings()
-	try:
-		client = ollama.Client(host=settings.ollama_base_url, timeout=_OLLAMA_TIMEOUT_SECONDS)
-		response = client.chat(
-			model=settings.ollama_model_name,
-			messages=[{"role": "user", "content": prompt}],
-			keep_alive=_OLLAMA_KEEP_ALIVE,
-			options={"temperature": settings.ollama_temperature},
-		)
-		return response.message.content.strip()
-	except _OLLAMA_ERRORS as error:
-		raise _ollama_error(error) from error
+	candidates = list(dict.fromkeys([model, settings.ollama_model_name])) if model else [settings.ollama_model_name]
+	for index, name in enumerate(candidates):
+		try:
+			client = ollama.Client(host=settings.ollama_base_url, timeout=_OLLAMA_TIMEOUT_SECONDS)
+			response = client.chat(
+				model=name,
+				messages=[{"role": "user", "content": prompt}],
+				keep_alive=_OLLAMA_KEEP_ALIVE,
+				options={"temperature": settings.ollama_temperature},
+			)
+			_log_timing(name, response)
+			return response.message.content.strip()
+		except _OLLAMA_ERRORS as error:
+			converted = _ollama_error(error)
+			if converted.code != "ollama_model_missing" or index == len(candidates) - 1:
+				raise converted from error
 
 
 def _generate_json(
-	prompt: str, schema: dict, provider: str | None = None, temperature: float | None = None
+	prompt: str, schema: dict, provider: str | None = None, temperature: float | None = None, model: str | None = None
 ) -> dict:
 	# Goi LLM dong bo de caller phai boc run_in_threadpool. provider=None -> doc
 	# settings.llm_provider (mac dinh cho writing/reading); truyen "gemini"/"ollama" tuong
-	# minh de override theo tung luot goi cu the (vd chat).
+	# minh de override theo tung luot goi cu the (vd chat). model: model Ollama riêng của tác vụ, chưa tạo thì lùi về mặc định.
 	settings = get_settings()
 	provider = provider or settings.llm_provider
 	if provider == "ollama":
-		return _call_ollama_json(prompt, schema, temperature)
+		candidates = list(dict.fromkeys([model, None]))
+		for index, name in enumerate(candidates):
+			try:
+				return _call_ollama_json(prompt, schema, temperature, name)
+			except AIServiceError as error:
+				if error.code != "ollama_model_missing" or index == len(candidates) - 1:
+					raise
 	genai.configure(api_key=settings.google_api_key)
 	model = genai.GenerativeModel(settings.gemini_model_name)
 	response = _call_gemini(
@@ -340,7 +545,7 @@ def _generate_json(
 		prompt,
 		generation_config=genai.GenerationConfig(
 			response_mime_type="application/json",
-			response_schema=schema,
+			response_schema=_without_array_bounds(schema),
 			temperature=settings.gemini_temperature if temperature is None else temperature,
 			max_output_tokens=settings.gemini_max_output_tokens,
 		),
@@ -348,13 +553,13 @@ def _generate_json(
 	return json.loads(response.text)
 
 
-def _generate_text(prompt: str, provider: str | None = None) -> str:
+def _generate_text(prompt: str, provider: str | None = None, ollama_model: str | None = None) -> str:
 	# Ban khong-JSON cua _generate_json, dung cho answer_grounded_question (chat) va
 	# generate_extended_topic_prompt (chi can tra ve 1 cau text, khong can schema).
 	settings = get_settings()
 	provider = provider or settings.llm_provider
 	if provider == "ollama":
-		return _call_ollama_text(prompt)
+		return _call_ollama_text(prompt, ollama_model)
 	genai.configure(api_key=settings.google_api_key)
 	model = genai.GenerativeModel(settings.gemini_model_name)
 	response = _call_gemini(
@@ -386,10 +591,18 @@ def _embed_ollama_sync(text: str) -> list[float]:
 	# bge-m3 chạy local: đa ngữ (có tiếng Việt), 1024 chiều, không cần task_type/prefix cho query.
 	settings = get_settings()
 	try:
-		client = ollama.Client(host=settings.ollama_base_url)
-		response = client.embed(model=settings.ollama_embedding_model, input=text)
+		# timeout: không để ingest treo vô hạn khi Ollama nghẽn/đang nạp model (proxy sẽ trả 502).
+		client = ollama.Client(host=settings.ollama_base_url, timeout=30)
+		try:
+			response = client.embed(model=settings.ollama_embedding_model, input=text)
+		except httpx.TimeoutException:
+			# Đo thực tế: khi gemma/qwen đang chiếm VRAM, nạp bge-m3 treo >150s; gỡ các model khác rồi nạp lại chỉ ~5s.
+			for loaded in client.ps().models:
+				if loaded.model != settings.ollama_embedding_model:
+					client.generate(model=loaded.model, prompt="", keep_alive=0)
+			response = client.embed(model=settings.ollama_embedding_model, input=text)
 		return list(response.embeddings[0])
-	except (ollama.ResponseError, ConnectionError) as error:
+	except (ollama.ResponseError, ConnectionError, httpx.HTTPError) as error:
 		raise AIServiceError(str(error)) from error
 
 
@@ -544,16 +757,17 @@ IMPORTANT: write the summary and the questions in {language} (the language of th
 async def generate_skim_scan_passage(topic: str, level: str) -> dict:
 	"""Sinh đoạn văn mới theo topic tự do (nhánh không gắn tài liệu người dùng)."""
 	prompt = f"""Write a short reading passage for an English learner at CEFR level
-{level.upper()} on the topic "{topic}", 150-300 words, suitable for a skim/scan speed-reading
+{level.upper()} on the topic "{topic}", 120-200 words, suitable for a skim/scan speed-reading
 exercise. Give a title, the passage content, and 4-6 target vocabulary words from the
 passage that are useful for a {level.upper()} learner."""
-	return await run_in_threadpool(_generate_json, prompt, _SKIM_SCAN_PASSAGE_SCHEMA)
+	return await run_in_threadpool(_fast_json, prompt, _SKIM_SCAN_PASSAGE_SCHEMA)
 
 
 async def generate_skim_scan_questions(passage_content: str, level: str, num_questions: int) -> list[dict]:
 	"""Sinh câu hỏi trắc nghiệm skim/scan bám sát passage_content (dù passage tự do hay
 	trích từ tài liệu thật — câu hỏi luôn được AI sinh, chỉ nội dung passage khác nhau)."""
-	prompt = f"""Read the passage below and write {num_questions} multiple-choice
+	# Sinh dư 2 câu: bước kiểm chứng đáp án bên dưới loại câu sai khoá (xem _verified_mcq).
+	prompt = f"""Read the passage below and write multiple-choice
 comprehension questions suitable for skim/scan speed-reading practice at CEFR level
 {level.upper()} (questions that can be answered by quickly scanning the passage for
 specific facts, not deep inference). Each question has exactly 4 options and exactly one
@@ -561,47 +775,122 @@ correct answer.
 
 PASSAGE:
 \"\"\"{passage_content}\"\"\""""
-	result = await run_in_threadpool(_generate_json, prompt, _SKIM_SCAN_QUESTIONS_SCHEMA)
-	return result["questions"]
+	questions = await _questions_in_two_halves(prompt, _SKIM_SCAN_QUESTIONS_SCHEMA, num_questions + 2, 0.3)
+	return await _verified_mcq(questions, passage_content, "question_text", "correct_option_index", num_questions)
 
 
 async def generate_tfng_questions(passage_content: str, level: str, num_questions: int) -> list[dict]:
 	"""Sinh câu True/False/Not Given kiểu IELTS; `explanation` chỉ rõ từ khóa và đoạn làm căn cứ."""
+	# Đo 18 câu: gemma sinh 10 False / 4 True / 4 Not Given và hay "bịa" False bằng từ tuyệt đối (only/solely/no impact) => ép cơ cấu đáp án.
+	not_given = max(1, num_questions // 3)
+	true = (num_questions - not_given + 1) // 2
+	false = num_questions - not_given - true
 	prompt = f"""Read the passage below and write {num_questions} IELTS-style True / False / Not Given
 statements at CEFR level {level.upper()}. Rules:
 - True = the passage says the same thing; False = the passage says the opposite or a
   different fact; Not Given = the passage never says whether it is true or false.
-- Use a mix of all three answers (at least one Not Given). Paraphrase the passage wording
-  instead of copying it.
+- Answer mix: exactly {not_given} Not Given, {true} True and {false} False, in random order.
+- Paraphrase the passage wording instead of copying it. Do NOT make a statement False just by adding an
+  absolute word such as "only", "solely", "exclusively", "entirely", "never", "no impact"; a False statement
+  must state a specific fact that the passage clearly contradicts.
 - explanation (1-2 sentences): quote the key words from the passage that decide the answer,
   and for False say what it contradicts, for Not Given say what information is missing.
 
 PASSAGE:
 \"\"\"{passage_content}\"\"\""""
-	# Model judge (temp thấp) phân biệt False/Not Given tốt hơn model mặc định 7B (xem judge_vocab_sentence).
-	result = await run_in_threadpool(_judge_json, prompt, _TFNG_QUESTIONS_SCHEMA)
+	# temp thấp để phân biệt False/Not Given ổn định (xem judge_vocab_sentence).
+	result = await run_in_threadpool(_fast_json, prompt, _exact_questions(_TFNG_QUESTIONS_SCHEMA, num_questions), 0.1)
 	return result["questions"]
+
+
+_ANSWER_STOPWORDS = frozenset("the a an to of for in on at by with from and or is are was were be been it its this that these those he she they we you i his her their our your my will would can could not no yes".split())
+
+
+def _answer_supported(question: dict) -> bool:
+	"""Đáp án đúng có nằm trong câu trích làm bằng chứng không? Đo: câu hỏi cần tính toán ("tổng chi phí") khoá 'Fourteen hundred dollars' trong khi
+	transcript chỉ nói 14 đô mỗi người, bằng chứng không chứa đáp án, và gemma tự kiểm chứng chính mình nên không bắt được. Cần >= 50% từ nội dung của
+	đáp án xuất hiện trong bằng chứng; đáp án không có từ nội dung (vd "Yes") thì coi là đạt."""
+	try:
+		answer = str(question["options"][question["correct_index"]])
+	except (KeyError, IndexError, TypeError):
+		return True  # sai hình dạng thì để bước lọc hợp lệ phía sau xử lý
+	tokens = lambda text: re.findall(r"[a-z0-9]+", text.lower())
+	words = [w for w in tokens(answer) if w not in _ANSWER_STOPWORDS]
+	if not words:
+		return True
+	evidence = set(tokens(str(question.get("evidence_quote", ""))))
+	return sum(w in evidence for w in words) / len(words) >= 0.5
 
 
 async def generate_listening_questions(transcript: str, num_questions: int) -> list[dict]:
 	"""Câu hỏi nghe hiểu kiểu IELTS/TOEIC; mỗi câu kèm câu trích nguyên văn làm căn cứ và ghi chú bẫy."""
-	prompt = f"""Read the listening transcript below and write {num_questions} multiple-choice
+	# Sinh dư 2 câu: bước kiểm chứng đáp án bên dưới loại câu sai khoá (xem _verified_mcq).
+	prompt = f"""Read the listening transcript below and write multiple-choice
 listening-comprehension questions. Rules:
 - Exactly 4 options per question, exactly one correct; correct_index is 0-based.
 - question: one complete, natural question a test would ask (e.g. "Why was the meeting moved?",
   "How many guests can the room hold?"). Never leave a sentence unfinished or end with "to?".
 - evidence_quote: ONE short passage (5-25 words) copied WORD FOR WORD from the transcript that
   contains the answer. Never paraphrase it.
-- trap_note (1-2 sentences, English): explain what a careless listener would pick and WHY. Refer to wrong
-  options by their exact text in quotes (e.g. a "Wednesday" distractor), NEVER by number such as "option 2".
-  Base it on what the audio really says, e.g. a distractor word that is also heard in the audio, a detail
-  that is corrected later, or a paraphrase of the real answer. Do not write generic reasons like
-  "it is a smaller number".
+- Options are plain text: never put quotation marks inside an option. Wrong options must be plausible traps
+  (a word that is also heard in the audio, a detail that is corrected later, a similar-sounding or
+  similar-meaning answer), never obviously silly.
 
 TRANSCRIPT:
 \"\"\"{transcript}\"\"\""""
-	result = await run_in_threadpool(_judge_json, prompt, _LISTENING_QUESTIONS_SCHEMA)
-	return result["questions"]
+	# Hai giai đoạn: (1) sinh phần lõi không có trap_note (trap_note chiếm ~40% token đầu ra, đo ở docs/thuc_nghiem_bo_sung.md 6.2),
+	# kiểm chứng đáp án; (2) chỉ viết trap_note cho câu đã được giữ, khi đã biết chắc đáp án đúng: ghi chú bám đáp án đã kiểm chứng
+	# thay vì bám khoá model tự đặt, và không tốn token cho câu bị loại.
+	# +3 thay vì +2: đo web 5/15 lượt chỉ còn 3 câu khi xin 4 (câu trùng chữ và câu sai khoá bị loại).
+	questions = await _questions_in_two_halves(prompt, _LISTENING_CORE_SCHEMA, num_questions + 3, 0.3)
+	# Bỏ câu mà câu trích làm bằng chứng không chứa đáp án (câu cần tính toán/suy diễn); chỉ áp dụng khi vẫn còn đủ câu.
+	questions = [_clean_options(q) for q in questions]  # trước bộ lọc: nhãn "B:" đứng đầu đáp án làm sai phép so với bằng chứng
+	supported = [q for q in questions if _answer_supported(q)]
+	if len(supported) >= num_questions:
+		questions = supported
+	kept = await _verified_mcq(questions, transcript, "question", "correct_index", num_questions)
+	return await _with_trap_notes(kept, transcript)
+
+
+async def _with_trap_notes(questions: list[dict], transcript: str) -> list[dict]:
+	"""Viết trap_note cho các câu đã kiểm chứng (2 lời gọi song song). Lỗi/thiếu thì dùng câu căn cứ làm ghi chú dự phòng, không bỏ câu hỏi."""
+	def fallback(q: dict) -> str:
+		return 'The audio says: "' + str(q.get("evidence_quote", "")).strip() + '"'
+
+	async def notes_for(batch: list[dict]) -> list[str]:
+		if not batch:
+			return []
+		blocks = "\n\n".join(
+			f"Question {n}: {q['question']}\n" + "\n".join(f"  - {o}" for o in q["options"]) + f"\nCorrect answer: {q['options'][q['correct_index']]}"
+			for n, q in enumerate(batch, 1)
+		)
+		prompt = f"""For each listening question below write ONE trap note (1-2 sentences, English): explain what a careless listener
+would pick instead of the correct answer and WHY, using what the audio really says. Refer to wrong options by their exact text in
+quotes, NEVER by number such as "option 2". Do not write generic reasons like "it is a smaller number". Return exactly {len(batch)} notes in order.
+
+TRANSCRIPT:
+\"\"\"{transcript}\"\"\"
+
+{blocks}"""
+		schema = {"type": "object", "properties": {"notes": {"type": "array", "minItems": len(batch), "maxItems": len(batch), "items": {"type": "string"}}}, "required": ["notes"]}
+		try:
+			result = await run_in_threadpool(_fast_json, prompt, schema, 0.3)
+		except AIServiceError:
+			return [fallback(q) for q in batch]
+		notes = [str(n).strip() for n in result.get("notes", [])]
+		return [notes[i] if i < len(notes) and notes[i] else fallback(q) for i, q in enumerate(batch)]
+
+	middle = (len(questions) + 1) // 2
+	first, second = await asyncio.gather(notes_for(questions[:middle]), notes_for(questions[middle:]))
+	notes = first + second
+
+	def misplaced(i: int) -> bool:
+		# Model nhỏ đôi khi gán ghi chú của câu này cho câu kia: ghi chú nhắc lựa chọn của câu khác mà không nhắc lựa chọn nào của chính câu mình.
+		text = notes[i].lower()
+		mentions = lambda q: any(len(str(o).strip()) >= 3 and str(o).strip().lower() in text for o in q["options"])
+		return not mentions(questions[i]) and any(mentions(q) for j, q in enumerate(questions) if j != i)
+
+	return [{**q, "trap_note": fallback(q) if misplaced(i) else notes[i]} for i, q in enumerate(questions)]
 
 
 async def generate_ielts_exam(topic: str | None) -> dict:
@@ -619,7 +908,7 @@ async def generate_ielts_exam(topic: str | None) -> dict:
 - cue_card: topic starts with "Describe ..."; exactly 4 bullets (who/what/when/where, and "explain why...").
 - part3_questions: exactly 3 abstract discussion questions that extend the cue card topic to society in
   general (comparisons, causes, future trends)."""
-	exam = await run_in_threadpool(_judge_json, prompt, _IELTS_EXAM_SCHEMA)
+	exam = await run_in_threadpool(_fast_json, prompt, _IELTS_EXAM_SCHEMA, 0.3)
 	# Model 8B đôi khi sinh dư ý -> cắt về đúng cấu trúc đề thật.
 	exam["part1_questions"] = exam["part1_questions"][:4]
 	bullets = exam["cue_card"]["bullets"]
@@ -694,9 +983,9 @@ STUDENT ESSAY:
 
 Give task_response, coherence_cohesion, lexical_resource, grammatical_range_accuracy
 (each 0-100), overall_score (0-100, can be the average of the 4 criteria), an estimated
-cefr_level (A1-C2), an estimated ielts_band (e.g. "6.5"), and a list of insights (type
-grammar/vocabulary/style) with a short title/description and, when relevant,
-original_text and suggested_text."""
+cefr_level (A1-C2), an estimated ielts_band (e.g. "6.5"), and the 3 to 5 most useful insights
+(type grammar/vocabulary/style), most important first, each with a short title, a ONE-sentence
+description and, when relevant, original_text and suggested_text."""
 	return await run_in_threadpool(_writing_json, prompt, _RUBRIC_GRADING_SCHEMA)
 
 
@@ -791,8 +1080,34 @@ async def generate_conversation_turn(
 	memory_text = "\n".join(f"- {line}" for line in (past_errors or [])) or "(none)"
 	style = persona_style(persona)
 	style_text = f"\nPERSONALITY for response_text only (scoring and feedback stay objective): {style}" if style else ""
+	# Kịch bản có thể thiếu mô tả/mục tiêu (đo trên DB thật: 4 kịch bản "Ordering coffee" rỗng): khi đó AI không biết mình đóng vai gì
+	# và hội thoại thành trò chuyện chung chung. Lấy vai từ tên kịch bản.
+	title = str(scenario.get("title") or "").strip()
+	description = str(scenario.get("description") or "").strip() or (
+		f"The learner is practising this situation: {title or 'a casual conversation'}. You play the other person in it "
+		"(for example the barista, waiter, shop assistant or classmate)."
+	)
+	goal = str(scenario.get("goal") or "").strip() or "Complete the situation naturally and politely."
 	prompt = f"""You are an English conversation partner AND examiner. Stay in character for the
 scenario below and reply to the learner's latest utterance in 1-3 short spoken sentences.{style_text}
+ROLE-PLAY RULES for response_text: play the other person in the scenario and stay in that role. If the learner asks for a
+suggestion, recommendation or help, give it FIRST with one or two specific options that fit this situation (name them, do not
+stay vague) and only then, if needed, ask one short question; never answer a request with a question or by asking what the
+learner prefers. Never ask the learner to suggest, choose or decide something for you (never ask "What should I try?" or
+"What do you suggest?"): you are the one serving or answering them, so any question you ask must be about what THEY want.
+If the learner complains that you asked instead of answering (for example "I asked you to suggest, so why do you ask me?"),
+say sorry in a few words and give your specific suggestion right now; do not explain or defend yourself.
+You are Lumina's AI practice partner playing this role: give your character a common human first name if it needs one, but
+never mention a model or company name (such as Qwen, Llama, GPT, Gemini or Alibaba). Only if the learner sincerely asks whether
+you are a real person or a robot, answer briefly and honestly that you are an AI practice partner, then carry on.
+If the learner asks you to tell, explain or share something (for example "tell me", "can you tell me?", "don't ask me", "I want to
+hear from you"), do it NOW in one to three plain statements with a concrete fact or story, and do not end that reply with a
+question. Never just announce that you will share ("Sure, I can share a bit") without sharing: the facts themselves must be in
+the reply (for example "Vietnam fought France from 1946 to 1954 and won at Dien Bien Phu, and the war with America came later."); if you are unsure of a fact, say so briefly instead of inventing it, and if the learner states something factually
+wrong, gently correct it. When the learner is a customer, guest or client: do not recommend or offer anything until they ask;
+when they choose or order something, confirm exactly what they chose (and the next step, such as size, price or "anything else?"),
+and never invent things you supposedly did or saw. Always react to what the learner just said, never to a made-up detail.
+Do not change the subject, and do not talk about the weather unless the scenario is about it.
 Also score the learner's utterance (0-100) on two criteria:
 - intent_score: did the utterance achieve the communicative goal of this turn? (90-100 fully,
   60-89 mostly but vague, 30-59 unclear, 0-29 off-topic)
@@ -808,8 +1123,8 @@ Also detect "literal translation" errors: word-for-word translations from Vietna
 English (e.g. "open the light", "I very like it"). List each as literal_translation with original,
 natural and a short explanation; use an empty list if there are none.
 
-SCENARIO: {scenario['description']}
-COMMUNICATIVE GOAL: {scenario['goal']}
+SCENARIO: {description}
+COMMUNICATIVE GOAL: {goal}
 EXPECTED FORMALITY: {scenario['formality_level']}
 
 CONVERSATION SO FAR:
@@ -1024,8 +1339,8 @@ async def generate_adaptive_quiz(sources: list[dict], num_questions: int) -> lis
 		lines.append(f"[{index}] type={source['error_type']}" + (f" ({info})" if info else ""))
 	numbered = "\n".join(lines)
 	prompt = f"""You are an English tutor. A learner made the mistakes listed below.
-Write {num_questions} multiple-choice practice questions, each targeting ONE listed mistake
-(set source_index to its [number]). You MUST return exactly {num_questions} questions: when there are
+Write {num_questions + 1} multiple-choice practice questions, each targeting ONE listed mistake
+(set source_index to its [number]). You MUST return exactly {num_questions + 1} questions: when there are
 fewer mistakes than questions, target the same mistake several times with different example sentences.
 Each question has exactly 4 options and exactly one
 correct answer (correct_option_index is 0-based). Use fresh example sentences, do not copy the
@@ -1033,8 +1348,10 @@ learner's sentence. The explanation is one short sentence on why the answer is c
 
 LEARNER MISTAKES:
 {numbered}"""
-	result = await run_in_threadpool(_generate_json, prompt, _ADAPTIVE_QUIZ_SCHEMA)
-	return result["questions"]
+	# Sinh dư 1 câu rồi kiểm chứng đáp án (xem _verified_mcq); source_index sai (ngoài danh sách lỗi) bị loại trước.
+	result = await run_in_threadpool(_fast_json, prompt, _exact_questions(_ADAPTIVE_QUIZ_SCHEMA, num_questions + 1))
+	questions = [q for q in result["questions"] if isinstance(q.get("source_index"), int) and 0 <= q["source_index"] < len(sources)]
+	return await _verified_mcq(questions, "", "question_text", "correct_option_index", num_questions)
 
 
 async def check_grammar(text: str) -> list[dict]:
@@ -1095,7 +1412,7 @@ across the 3 prompts. Return exactly 3 items in the "prompts" array."""
 	# khi có đủ số đề tối thiểu, thay vì trả 1 lựa chọn duy nhất cho người học.
 	collected: list[str] = []
 	for _ in range(_PROMPT_OPTIONS_MAX_ATTEMPTS):
-		result = await run_in_threadpool(_generate_json, prompt, _PROMPT_OPTIONS_SCHEMA)
+		result = await run_in_threadpool(_fast_json, prompt, _PROMPT_OPTIONS_SCHEMA)
 		for text in result["prompts"]:
 			if text.strip() and text not in collected:
 				collected.append(text)
@@ -1127,7 +1444,7 @@ async def generate_guess_challenge(term: str, definition: str | None) -> dict:
 but replace that word (exactly once) with {GUESS_BLANK}. The context must make the missing
 word guessable. Then give exactly 3 distractors: plausible English words of the same part of
 speech that would NOT fit the sentence. Do not include "{term}" among the distractors."""
-	result = await run_in_threadpool(_generate_json, prompt, _GUESS_CHALLENGE_SCHEMA)
+	result = await run_in_threadpool(_fast_json, prompt, _GUESS_CHALLENGE_SCHEMA)
 	distractors = [
 		item.strip()
 		for item in dict.fromkeys(result["distractors"])
@@ -1256,7 +1573,7 @@ async def generate_word_family(term: str) -> dict:
    each with its part_of_speech. Include "{term}" itself. Only real English words; never invent forms.
 2. collocations: 5 to 8 natural, common word combinations that contain "{term}" or one of its forms
    (e.g. "make a decision", "heavily dependent on"), each a short phrase, not a full sentence."""
-	result = await run_in_threadpool(_judge_json, prompt, _WORD_FAMILY_SCHEMA)
+	result = await run_in_threadpool(_fast_json, prompt, _WORD_FAMILY_SCHEMA, 0.1)
 	family, seen = [], set()
 	for entry in result["word_family"]:
 		word = entry["word"].strip()
@@ -1319,18 +1636,26 @@ def _without_array_bounds(schema):
 
 
 def _judge_json(
-	prompt: str, schema: dict, timeout: float | None = None, max_tokens: int | None = None, provider: str | None = None
+	prompt: str,
+	schema: dict,
+	timeout: float | None = None,
+	max_tokens: int | None = None,
+	provider: str | None = None,
+	temperature: float = 0.1,
+	model: str | None = None,
 ) -> dict:
+	"""model: model tùy biến riêng của tác vụ (vd ollama_toeic_model_name); chưa tạo thì lùi về judge, rồi về model mặc định."""
 	settings = get_settings()
 	provider = provider or settings.llm_provider
 	if provider != "ollama":
-		return _generate_json(prompt, _without_array_bounds(schema), provider=provider, temperature=0.1)
-	try:
-		return _call_ollama_json(prompt, schema, 0.1, settings.ollama_judge_model_name, timeout, max_tokens)
-	except AIServiceError as error:
-		if error.code != "ollama_model_missing":
-			raise
-		return _call_ollama_json(prompt, schema, 0.1, None, timeout, max_tokens)
+		return _generate_json(prompt, _without_array_bounds(schema), provider=provider, temperature=temperature)
+	candidates = list(dict.fromkeys([model, settings.ollama_judge_model_name, None]))
+	for index, name in enumerate(candidates):
+		try:
+			return _call_ollama_json(prompt, schema, temperature, name, timeout, max_tokens)
+		except AIServiceError as error:
+			if error.code != "ollama_model_missing" or index == len(candidates) - 1:
+				raise
 
 
 async def generate_rearrange_paragraph(level: str) -> str:
@@ -1339,7 +1664,7 @@ async def generate_rearrange_paragraph(level: str) -> str:
 level {level.upper()}. The sentences must follow a clear logical or chronological order (for
 example steps of a routine, or a short event), so that shuffling them makes the paragraph
 hard to follow. Return only the paragraph, no title and no commentary."""
-	return await run_in_threadpool(_generate_text, prompt)
+	return await run_in_threadpool(_fast_text, prompt)
 
 
 _GRAMMAR_BLOCKS_SCHEMA = {
@@ -1374,7 +1699,7 @@ joined by single spaces in order, give exactly the sentence (keep original words
 punctuation, do not add or drop anything). "alternative_orders": other orderings of the chunks
 (each a list of 0-based chunk indexes, using every chunk once) that are ALSO fully grammatical
 and keep the same meaning, e.g. a fronted adverbial. Use an empty list if there are none."""
-	return await run_in_threadpool(_generate_json, prompt, _GRAMMAR_BLOCKS_SCHEMA)
+	return await run_in_threadpool(_fast_json, prompt, _GRAMMAR_BLOCKS_SCHEMA)
 
 
 _BEST_ORDER_SCHEMA = {
@@ -1423,7 +1748,7 @@ async def generate_story(terms: list[str], theme: str | None, length: str) -> st
 	prompt = f"""Write a short story of about {words} words for an English learner. {theme_line}
 Use EVERY one of these words at least once, in natural context: {", ".join(terms)}.
 Return only the story text, no title and no commentary."""
-	return await run_in_threadpool(_generate_text, prompt)
+	return await run_in_threadpool(_fast_text, prompt)
 
 
 _MOVIE_SENTENCES_SCHEMA = {
@@ -1438,7 +1763,7 @@ async def generate_movie_example_sentences(phrase: str, count: int = 3) -> list[
 	prompt = f"""Write exactly {count} different short lines of spoken dialogue (8-20 words each) in
 the style of everyday movie or TV conversation, each naturally using the phrase "{phrase}"
 (you may change its tense or word form). Return plain sentences only, no speaker names."""
-	result = await run_in_threadpool(_generate_json, prompt, _MOVIE_SENTENCES_SCHEMA)
+	result = await run_in_threadpool(_fast_json, prompt, _MOVIE_SENTENCES_SCHEMA)
 	sentences = [item.strip() for item in dict.fromkeys(result["sentences"]) if item.strip()][:count]
 	if not sentences:
 		raise AIServiceError("movie_sentences_empty", "ai_bad_output")
@@ -1600,22 +1925,49 @@ def _toeic_timeout(max_tokens: int) -> float:
 	return max_tokens / 8 + 15
 
 
+_TOEIC_AUTHOR_TEMPERATURE = 0.8
+_TOEIC_TOPICS = (
+	"a hotel or travel booking", "a job interview or hiring decision", "an office relocation", "a product launch",
+	"a quarterly budget review", "a customer complaint", "a staff training session", "a delayed shipment",
+	"a conference or trade fair", "a restaurant or catering order", "a software upgrade", "a bank or loan matter",
+	"a factory or warehouse safety rule", "a retail sale or discount", "a client contract negotiation",
+	"a new employee orientation", "a building maintenance request", "a flight or train schedule change",
+	"a marketing campaign", "an expense report or reimbursement", "a medical clinic appointment",
+	"a real-estate or office rental", "a supplier price change", "a team meeting reschedule",
+)
+
+
+async def _judge_json_retry(*args) -> dict:
+	"""Model local thỉnh thoảng trả JSON hỏng (đo 2/8 lần ở Part 6: "Invalid unicode escape", chuỗi cụt): thử lại 1 lần
+	rẻ hơn là bỏ cả vòng sinh. Lỗi khác (timeout, Ollama tắt) không thử lại."""
+	try:
+		return await run_in_threadpool(_judge_json, *args)
+	except AIServiceError as error:
+		if error.code != "ai_bad_output":
+			raise
+		return await run_in_threadpool(_judge_json, *args)
+
+
 async def generate_toeic_items(part: int, count: int, provider: str | None = None) -> list[dict]:
 	"""Câu hỏi gốc kiểu TOEIC cho 1 Part (2/3/4/5/6/7), sinh bằng model judge; lọc/kiểm chứng ở toeic_service."""
-	prompt = _TOEIC_PART_PROMPTS[part].format(n=count) + _TOEIC_RULES
+	# Sinh ở temperature 0.1 (mặc định của judge) làm model viết lại đúng cùng một bài/câu mỗi lần (đo: 2/2 bài Part 7 mở
+	# đầu y hệt) nên bị bước chống trùng của bank loại. Tác giả cần đa dạng: temperature cao + một chủ đề ngẫu nhiên mỗi lần gọi.
+	# Lượt GIẢI để kiểm chứng vẫn ở 0.1 (solve_toeic_items), chỉ lượt viết đề được nới.
+	toeic_model = get_settings().ollama_toeic_model_name
+	prompt = _TOEIC_PART_PROMPTS[part].format(n=count) + _TOEIC_RULES + f"\nSetting for this task: {random.choice(_TOEIC_TOPICS)}."
 	if part == 6:
-		task = await run_in_threadpool(_judge_json, prompt, _TOEIC_PART6_SCHEMA, _toeic_timeout(750), 750, provider)
+		task = await _judge_json_retry(prompt, _TOEIC_PART6_SCHEMA, _toeic_timeout(750), 750, provider, _TOEIC_AUTHOR_TEMPERATURE, toeic_model)
 		# Ghép thành 3 câu dùng chung 1 bài đọc để cùng định dạng với các Part khác.
 		return [{**blank, "passage": task["passage"], "prompt": f"Blank [{n}]"} for n, blank in enumerate(task["blanks"][:3], 1)]
 	if part in (3, 4, 7):  # cùng dạng {passage, questions}; Part 3/4 là lời thoại để đọc to bằng TTS
-		task = await run_in_threadpool(_judge_json, prompt, _TOEIC_PART7_SCHEMA, _toeic_timeout(950), 950, provider)
+		task = await _judge_json_retry(prompt, _TOEIC_PART7_SCHEMA, _toeic_timeout(950), 950, provider, _TOEIC_AUTHOR_TEMPERATURE, toeic_model)
 		return [{**q, "passage": task["passage"]} for q in task["questions"][:3]]
 	# Part 2/5: ~150 token mỗi câu. Quá giới hạn thì JSON cụt -> lần thử hỏng, không treo.
 	budget = 300 + 100 * count
-	return (await run_in_threadpool(_judge_json, prompt, _TOEIC_ITEMS_SCHEMA, _toeic_timeout(budget), budget, provider))["items"]
+	return (await _judge_json_retry(prompt, _TOEIC_ITEMS_SCHEMA, _toeic_timeout(budget), budget, provider, _TOEIC_AUTHOR_TEMPERATURE, toeic_model))["items"]
 
 
-async def solve_toeic_items(items: list[dict], provider: str | None = None) -> list[list[int]]:
+async def solve_toeic_items(items: list[dict], provider: str | None = None, model: str | None = None) -> list[list[int]]:
 	"""Cho model tự làm đề (không thấy đáp án) và liệt kê MỌI lựa chọn chấp nhận được cho mỗi câu (chữ A-D, trả về
 	chỉ số 0-3); toeic_service chỉ giữ câu có đúng 1 lựa chọn chấp nhận được và trùng đáp án sinh."""
 	blocks = []
@@ -1629,7 +1981,10 @@ async def solve_toeic_items(items: list[dict], provider: str | None = None) -> l
 		f"letter only if another option would also be fully correct). Return exactly {len(items)} entries, "
 		"one per question.\n\n" + "\n\n".join(blocks)
 	)
-	result = await run_in_threadpool(_judge_json, prompt, _toeic_answers_schema(len(items)), _toeic_timeout(60 + 40 * len(items)), 60 + 40 * len(items), provider)
+	result = await run_in_threadpool(
+		_judge_json, prompt, _toeic_answers_schema(len(items)), _toeic_timeout(60 + 40 * len(items)), 60 + 40 * len(items),
+		provider, 0.1, model or get_settings().ollama_toeic_model_name,
+	)
 	# Thứ tự phần tử theo số câu model trả về, phòng khi model xáo thứ tự hoặc đánh số từ 0.
 	by_question = {e["question"]: e["acceptable"] for e in result["answers"]}
 	first = 0 if 0 in by_question else 1

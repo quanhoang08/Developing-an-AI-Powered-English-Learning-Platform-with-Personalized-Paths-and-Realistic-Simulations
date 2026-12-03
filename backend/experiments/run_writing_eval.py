@@ -51,7 +51,7 @@ def spearman(x: list[float], y: list[float]) -> float | None:
 	return sum((a - mx) * (b - my) for a, b in zip(rx, ry)) / den if den else None
 
 
-async def run_model(model: str, repeats: int) -> None:
+async def run_model(model: str, repeats: int, tag: str = "") -> None:
 	settings = get_settings()
 	settings.ollama_model_name = model
 	settings.ollama_writing_model_name = model  # grade_open_essay dùng model Writing riêng từ 2026-10-13
@@ -70,7 +70,7 @@ async def run_model(model: str, repeats: int) -> None:
 			rows.append({"model": model, "essay": index, "prompt": essay["prompt"], "level": essay["level"], "rep": rep, "seconds": seconds, "error": error, "result": result})
 			score = (result or {}).get("overall_score")
 			print(f"  {model} rep{rep} {essay['prompt']:9} {essay['level']} -> overall={score} cefr={(result or {}).get('cefr_level')} {seconds}s {error or ''}", flush=True)
-	(OUT_DIR / f"{_safe(model)}.jsonl").write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n", encoding="utf-8")
+	(OUT_DIR / f"{_safe(model)}{tag}.jsonl").write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n", encoding="utf-8")
 
 
 def _load(path: Path) -> list[dict]:
@@ -138,6 +138,7 @@ def main() -> None:
 	parser.add_argument("command", choices=["run", "summary"])
 	parser.add_argument("--models", default="qwen2.5:7b-instruct-q4_K_M")
 	parser.add_argument("--repeats", type=int, default=3)
+	parser.add_argument("--tag", default="", help="hậu tố tên file kết quả, để không đè bản gốc khi thử biến thể prompt")
 	parser.add_argument("--set", choices=["own", "bea"], default="own", help="bea = bài thật của người học từ make_bea_set.py")
 	args = parser.parse_args()
 	if args.set == "bea":
@@ -150,7 +151,7 @@ def main() -> None:
 		summary()
 		return
 	for model in args.models.split(","):
-		asyncio.run(run_model(model.strip(), args.repeats))
+		asyncio.run(run_model(model.strip(), args.repeats, args.tag))
 
 
 if __name__ == "__main__":

@@ -32,6 +32,7 @@ tenacity==8.5.0
 
 # ==================== Đọc tài liệu (Notebook: audio/DOCX) ====================
 pypdf==4.3.1
+pillow>=10.0  # pypdf cần để trích ảnh nhúng trong PDF scan (OCR fallback)
 python-docx==1.1.2
 beautifulsoup4==4.12.3
 youtube-transcript-api==0.6.2

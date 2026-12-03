@@ -42,6 +42,8 @@ services:
       # container nên phải trỏ qua host.docker.internal. Chỉ ghi đè ở đây, không sửa .env — chạy
       # backend/pytest trực tiếp trên máy vẫn cần localhost.
       OLLAMA_BASE_URL: http://host.docker.internal:11434
+      # Lưu giọng người học ở mỗi cuộc gọi local để so sánh model STT (xem call_audio_debug_dir trong config.py). Xoá dòng này để tắt.
+      CALL_AUDIO_DEBUG_DIR: /app/storage/call_audio
     # Docker Desktop (Windows/Mac) tự có host.docker.internal; dòng này để Linux cũng chạy được.
     extra_hosts:
       - "host.docker.internal:host-gateway"

@@ -32,11 +32,25 @@ export interface LiveMic {
 // Cùng cách thu với wavRecorder (ScriptProcessor), nhưng đẩy từng mẩu ~128ms đi ngay thay vì gom lại.
 // echoCancellation mặc định bật: không có nó, giọng AI lọt lại vào mic và Gemini tưởng người học đang nói chen.
 // Phụ đề trực tiếp tắt nó để cổng chống vọng ở server (echo_gate) tự quyết, vì trình duyệt không biết loa đang phát gì ở tab khác.
-export async function startLiveMic(onChunk: (pcm: ArrayBuffer) => void, echoCancellation = true): Promise<LiveMic> {
+export interface MicOptions {
+  // Mức âm 0..1 (RMS) của từng mẩu ~128ms, để UI hiện thanh mức mic và báo "không nghe thấy bạn".
+  onLevel?: (rms: number) => void;
+  // Trả true khi loa đang phát giọng AI: mẩu mic nhỏ hơn ECHO_GATE_RMS lúc đó được coi là tiếng vọng và thay bằng im lặng,
+  // người học nói to/gần mic vẫn lọt qua để ngắt lời. Không có cổng này, tiếng AI dội lại mic bị Gemini nhận nhầm là lời người học.
+  suppressEcho?: () => boolean;
+}
+
+const ECHO_GATE_RMS = 0.04;
+
+export async function startLiveMic(
+  onChunk: (pcm: ArrayBuffer) => void,
+  echoCancellation = true,
+  options: MicOptions = {},
+): Promise<LiveMic> {
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: { channelCount: 1, echoCancellation, noiseSuppression: true, autoGainControl: true },
   });
-  return captureStream(stream, onChunk);
+  return captureStream(stream, onChunk, options);
 }
 
 // Âm thanh của tab/cửa sổ/màn hình người học chọn để chia sẻ (video đang phát...). Trình duyệt bắt buộc xin cả video
@@ -58,13 +72,19 @@ export function tagSource(source: 0 | 1, pcm: ArrayBuffer): ArrayBuffer {
   return out.buffer;
 }
 
-async function captureStream(stream: MediaStream, onChunk: (pcm: ArrayBuffer) => void): Promise<LiveMic> {
+async function captureStream(stream: MediaStream, onChunk: (pcm: ArrayBuffer) => void, options: MicOptions = {}): Promise<LiveMic> {
   const Ctor = AudioContextClass();
   const context = new Ctor({ sampleRate: INPUT_RATE });
   const source = context.createMediaStreamSource(stream);
   const processor = context.createScriptProcessor(2048, 1, 1);
   processor.onaudioprocess = (event) => {
-    onChunk(floatToPcm16(downsample(new Float32Array(event.inputBuffer.getChannelData(0)), context.sampleRate)));
+    let samples = downsample(new Float32Array(event.inputBuffer.getChannelData(0)), context.sampleRate);
+    let sum = 0;
+    for (let index = 0; index < samples.length; index++) sum += samples[index] * samples[index];
+    const rms = Math.sqrt(sum / (samples.length || 1));
+    options.onLevel?.(rms);
+    if (options.suppressEcho?.() && rms < ECHO_GATE_RMS) samples = new Float32Array(samples.length);
+    onChunk(floatToPcm16(samples));
   };
   source.connect(processor);
   processor.connect(context.destination);

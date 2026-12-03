@@ -15,6 +15,7 @@ import {
 } from "../api";
 import { ErrorNotice } from "./ErrorNotice";
 import { formatClock } from "./CountdownTimer";
+import { prefetchSpeech, releaseSpeechCache, speak as speakNatural, stopSpeech } from "../tts";
 
 const PARTS: { id: ToeicPart; label: string }[] = [
   { id: 1, label: "Part 1 · Photographs" },
@@ -115,31 +116,33 @@ export const ToeicPanel: React.FC = () => {
     return () => window.clearInterval(id);
   }, [practice, result, submit]);
 
-  const speak = (text: string) => {
-    if (!("speechSynthesis" in window)) return;
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = "en-US";
-    window.speechSynthesis.speak(utterance);
-  };
+  // Giọng đọc do server (Kokoro) tạo và được tải trước cả đề (xem tts.ts), nên bấm Play là phát ngay. Hội thoại Part 3
+  // ("Man: ...", "Woman: ...") server tự đổi giọng nam/nữ theo người nói.
+  const speak = (text: string) => void speakNatural(text);
 
-  // Part 3/4: bài nghe là văn bản đọc to bằng giọng trình duyệt; hội thoại ("Man: ...") đổi giọng/cao độ theo người nói.
-  const playPassage = (text: string) => {
-    if (!("speechSynthesis" in window)) return;
-    window.speechSynthesis.cancel();
-    const voices = window.speechSynthesis.getVoices().filter((v) => v.lang.startsWith("en"));
-    const speakers: string[] = [];
-    for (const line of text.split("\n").filter((l) => l.trim())) {
-      const match = line.match(/^\s*([A-Z][A-Za-z .]{0,20}):\s+(.*)$/);
-      if (match && !speakers.includes(match[1])) speakers.push(match[1]);
-      const who = match ? speakers.indexOf(match[1]) : 0;
-      const utterance = new SpeechSynthesisUtterance(match ? match[2] : line);
-      utterance.lang = "en-US";
-      if (voices.length) utterance.voice = voices[who % voices.length];
-      utterance.pitch = who % 2 ? 1.25 : 0.85; // phân biệt người nói kể cả khi máy chỉ có 1 giọng
-      window.speechSynthesis.speak(utterance);
+  // Tải trước giọng đọc của mọi câu nghe theo thứ tự câu hỏi (server đọc tuần tự), để Play không phải chờ.
+  useEffect(() => {
+    if (!practice) return;
+    const texts: Array<{ text: string }> = [];
+    const passages = new Set<string>();
+    for (const question of practice.questions) {
+      const part = question.part ?? practice.part;
+      if (part === 1 || part === 2) {
+        if (part === 2) texts.push({ text: question.prompt });
+        question.options.forEach((text) => texts.push({ text }));
+      } else if ((part === 3 || part === 4) && question.passage && !passages.has(question.passage)) {
+        passages.add(question.passage);
+        texts.push({ text: question.passage });
+      }
     }
-  };
+    return prefetchSpeech(texts);
+  }, [practice]);
+
+  // Rời trang: dừng tiếng đang phát và giải phóng blob.
+  useEffect(() => () => releaseSpeechCache(), []);
+
+  const playPassage = (text: string) => void speakNatural(text);
+
 
   // Mỗi câu tự biết Part của nó (đề thi thử trộn nhiều Part); lượt luyện 1 Part thì dùng practice.part.
   const partOf = (q: ToeicPractice["questions"][number]) => q.part ?? practice?.part ?? 0;
@@ -206,7 +209,7 @@ export const ToeicPanel: React.FC = () => {
                   <button onClick={() => playPassage(question.passage!)} className="px-3 py-1.5 rounded-full bg-slate-100 text-indigo-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer">
                     <Volume2 className="w-3.5 h-3.5" /> Play audio
                   </button>
-                  <button onClick={() => window.speechSynthesis?.cancel()} className="text-xs text-slate-500 cursor-pointer">Stop</button>
+                  <button onClick={stopSpeech} className="text-xs text-slate-500 cursor-pointer">Stop</button>
                   <span className="text-xs text-slate-500">You can replay as often as you like; the script appears after you submit.</span>
                 </div>
               )}

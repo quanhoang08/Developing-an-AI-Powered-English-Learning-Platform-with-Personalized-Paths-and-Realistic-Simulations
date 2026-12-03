@@ -1,4 +1,5 @@
 # Entry point FastAPI: khởi tạo app, gắn CORS và toàn bộ router nghiệp vụ dưới /api.
+import asyncio
 import logging
 
 from fastapi import FastAPI, Request
@@ -31,8 +32,9 @@ from app.routers.readability import router as readability_router
 from app.routers.reading import router as reading_router, stories_router
 from app.routers.speaking import router as speaking_router
 from app.routers.toeic import router as toeic_router
+from app.routers.tts import router as tts_router
 from app.routers.users import router as users_router
-from app.services.llm_service import AIServiceError
+from app.services.llm_service import AIServiceError, warm_fast_model
 from app.routers.vocab import router as vocab_router
 from app.routers.writing import router as writing_router
 
@@ -76,6 +78,7 @@ app.include_router(reading_router, prefix="/api")
 app.include_router(stories_router, prefix="/api")
 app.include_router(speaking_router, prefix="/api")
 app.include_router(toeic_router, prefix="/api")
+app.include_router(tts_router, prefix="/api")
 app.include_router(users_router, prefix="/api")
 app.include_router(vocab_router, prefix="/api")
 app.include_router(writing_router, prefix="/api")
@@ -123,6 +126,17 @@ async def heal_orphaned_processing_documents() -> None:
 	async with get_session_factory()() as session:
 		await session.execute(text("UPDATE documents SET status = 'failed' WHERE status = 'processing'"))
 		await session.commit()
+
+
+_background_tasks: set[asyncio.Task] = set()  # giữ tham chiếu để task không bị thu gom giữa chừng
+
+
+@app.on_event("startup")
+async def warm_models() -> None:
+	# Không chờ: nạp model mất 6-20s, người học đầu tiên bấm "tạo" không nên gánh việc đó.
+	task = asyncio.create_task(warm_fast_model())
+	_background_tasks.add(task)
+	task.add_done_callback(_background_tasks.discard)
 
 
 @app.get("/health", tags=["system"])

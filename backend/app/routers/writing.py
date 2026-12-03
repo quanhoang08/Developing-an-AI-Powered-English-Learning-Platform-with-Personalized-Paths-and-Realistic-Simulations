@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_current_user
@@ -31,7 +31,7 @@ from app.schemas.writing import (
 )
 from app.schemas.rearrange import RearrangeBlock, RearrangeResponse, RearrangeSubmit, RearrangeSubmitResponse
 from app.services import paraphrase_service, rearrange_service
-from app.services.llm_service import AIServiceError
+from app.services.llm_service import AIServiceError, warm_writing_model
 from app.utils.text_metrics import sentence_structures
 from app.services.writing_service import (
 	check_grammar,
@@ -79,6 +79,7 @@ def _rubric_response(rubric_scores: dict | None) -> RubricScores | None:
 )
 async def create_writing_submission(
 	request: SubmissionCreate,
+	background_tasks: BackgroundTasks,
 	current_user: User = Depends(get_current_user),
 	db: AsyncSession = Depends(get_db),
 ) -> SubmissionResponse:
@@ -94,6 +95,7 @@ async def create_writing_submission(
 		)
 	except ValueError as error:
 		_raise_business_error(error)
+	background_tasks.add_task(warm_writing_model)
 	return SubmissionResponse(
 		submission_id=str(submission.id),
 		source_type=submission.source_type,

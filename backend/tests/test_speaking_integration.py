@@ -69,6 +69,8 @@ def test_turn_scores_pronunciation_intent_and_replies(chat_client, learner_wav, 
     response = _send_turn(chat_client, headers, session_id, learner_wav, provider)
     if response.status_code == 429 and "ai_quota_exceeded" in response.text:
         pytest.skip("Gemini hết hạn mức (free tier), không phải lỗi mã")
+    if provider == "gemini" and response.status_code == 503 and "ai_unavailable" in response.text:
+        pytest.skip("Gemini không phản hồi (timeout/quá tải), không phải lỗi mã")
     assert response.status_code == 201, response.text
     turn = response.json()
 

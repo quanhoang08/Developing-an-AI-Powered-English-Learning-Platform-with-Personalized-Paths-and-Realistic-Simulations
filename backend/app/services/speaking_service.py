@@ -2,6 +2,7 @@
 # song với Pronunciation Assessment (nhánh B), gộp thành 1 dòng conversation_turns.
 import asyncio
 import logging
+import random
 import re
 import time
 import uuid
@@ -49,6 +50,22 @@ _MAX_ADVICE_WORDS = 5
 _MEMORY_ERRORS = 5
 _NON_SPEECH_ERROR_TYPES = ("listening_comprehension", "reading_comprehension", "pronunciation")
 _MAX_LITERAL_TRANSLATION = 3
+_POOL_SIZE = 20
+
+# Từ khoá trong tên kịch bản -> tag "scn:<khoá>" của slang_phrases.topic_tags (seed_scenario_phrases.py). Kịch bản không khớp: không có pool.
+SCENARIO_TAGS = {"restaurant": "restaurant", "interview": "interview", "classmate": "classmate", "return": "return", "coffee": "coffee"}
+
+
+async def _scenario_phrase_pool(db: AsyncSession, scenario: Scenario, turns: list[ConversationTurn]) -> list[dict]:
+	"""Vài cụm của kịch bản (ngẫu nhiên, bỏ các cụm đã gợi ý trong phiên) để LLM chọn gợi ý thay vì tự nghĩ ra cụm cố định."""
+	title = (scenario.title or "").lower()
+	tag = next((tag for keyword, tag in SCENARIO_TAGS.items() if keyword in title), None)
+	if tag is None:
+		return []
+	rows = (await db.execute(select(SlangPhrase).where(SlangPhrase.topic_tags.any(f"scn:{tag}")))).scalars().all()
+	used = {str(item.get("phrase", "")).lower() for turn in turns for item in (turn.suggested_phrases or []) if isinstance(item, dict)}
+	fresh = [row for row in rows if row.phrase_text.lower() not in used] or rows  # hết cụm mới thì quay vòng
+	return [{"phrase": row.phrase_text, "meaning": row.meaning} for row in random.sample(fresh, min(_POOL_SIZE, len(fresh)))]
 
 
 def _audio_dir() -> Path:
@@ -168,6 +185,7 @@ async def _transcribe_and_reply(
 	provider: str | None,
 	past_errors: list[str],
 	persona: str | None = None,
+	phrase_pool: list[dict] | None = None,
 ) -> tuple[str, str, dict]:
 	# Nhánh A: STT (Azure -> Gemini dự phòng) -> LLM. Cả 2 STT lỗi -> stt_service_unavailable,
 	# rỗng -> empty_transcription.
@@ -189,7 +207,20 @@ async def _transcribe_and_reply(
 	# Bộ nhớ lỗi chỉ chen vào khi hợp lý: không thì cả prompt chính lẫn câu hỏi chèn thêm đều bỏ qua lỗi cũ.
 	use_memory = _memory_question_allowed(history, text)
 	reply = await _generate_clean_reply(scenario_payload, history, text, provider, past_errors, persona, use_memory)
+	if phrase_pool:
+		reply["suggested_phrases"] = await _pick_library_phrases(reply["response_text"], phrase_pool)
 	return text, stt_provider, reply
+
+
+async def _pick_library_phrases(partner_reply: str, pool: list[dict]) -> list[dict]:
+	"""Gợi ý = cụm thật của thư viện kịch bản, chọn theo lời AI vừa nói. LLM chọn lỗi/rỗng thì lấy 3 cụm đầu của pool (đã xáo ngẫu nhiên)."""
+	try:
+		numbers = await llm_service.pick_phrase_numbers(partner_reply, pool)
+	except llm_service.AIServiceError as error:
+		logger.warning("phrase pick skipped: %s", error)
+		numbers = []
+	chosen = [pool[number - 1] for number in numbers] or pool[:3]
+	return [{"phrase": item["phrase"], "meaning": item["meaning"], "source_note": "library"} for item in chosen]
 
 
 _MIN_REPLY_WORDS = 4
@@ -388,9 +419,10 @@ async def submit_turn(
 		history.append({"role": "partner", "content": turn.ai_response_text or ""})
 
 	past_errors = await _recent_error_notes(db, user_id)
+	phrase_pool = await _scenario_phrase_pool(db, scenario, turns)
 	# Hai nhánh độc lập dữ liệu vào: B luôn nhận audio gốc, không nhận text đã qua STT.
 	(transcript_text, stt_provider, reply), pronunciation = await asyncio.gather(
-		_transcribe_and_reply(str(audio_path), scenario, history, provider, past_errors, persona),
+		_transcribe_and_reply(str(audio_path), scenario, history, provider, past_errors, persona, phrase_pool),
 		_assess_pronunciation(str(audio_path)),
 	)
 

@@ -1153,6 +1153,32 @@ do when a room is dark). Never mention the mistake or that you are testing them.
 	raise AIServiceError("conversation_turn_generation_failed") from last_error
 
 
+_PICK_PHRASES_SCHEMA = {
+	"type": "object",
+	"properties": {"numbers": {"type": "array", "items": {"type": "integer"}}},
+	"required": ["numbers"],
+}
+
+
+async def pick_phrase_numbers(partner_reply: str, pool: list[dict]) -> list[int]:
+	"""Chọn tối đa 3 cụm (số thứ tự từ 1) trong pool mà người học có thể dùng để đáp lại lời AI vừa nói.
+	Tách thành lời gọi đơn nhiệm: model 7B bỏ qua danh sách cụm khi nó nằm trong prompt hội thoại lớn (đo 1/25 cụm lấy từ thư viện)."""
+	listing = "\n".join(f"{index}. {item['phrase']} ({item['meaning']})" for index, item in enumerate(pool, 1))
+	prompt = f"""An English learner is role-playing. The other person just said: "{partner_reply}"
+Pick up to 3 phrases from this list that the learner could naturally use in their NEXT reply:
+{listing}
+Return only the numbers of the best phrases, best first. Return an empty list if none fits."""
+	result = await run_in_threadpool(_judge_json, prompt, _PICK_PHRASES_SCHEMA, 60, 40)
+	numbers = result.get("numbers")
+	if not isinstance(numbers, list):
+		return []
+	picked: list[int] = []
+	for number in numbers:
+		if isinstance(number, int) and 1 <= number <= len(pool) and number not in picked:
+			picked.append(number)
+	return picked[:3]
+
+
 _PRACTICE_QUESTION_SCHEMA = {
 	"type": "object",
 	"properties": {"question": {"type": "string"}},

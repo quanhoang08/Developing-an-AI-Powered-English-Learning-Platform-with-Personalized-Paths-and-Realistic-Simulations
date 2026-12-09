@@ -12,7 +12,7 @@ def test_find_missing_terms_matches_inflections_case_insensitively() -> None:
 
 
 def _challenge(monkeypatch: pytest.MonkeyPatch, payload: dict) -> dict:
-    monkeypatch.setattr(llm_service, "_generate_json", lambda prompt, schema: payload)
+    monkeypatch.setattr(llm_service, "_generate_json", lambda *args, **kwargs: payload)
     return asyncio.run(llm_service.generate_guess_challenge("frugal", "careful with money"))
 
 

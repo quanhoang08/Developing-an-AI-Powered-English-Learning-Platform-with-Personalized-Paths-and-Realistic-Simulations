@@ -266,7 +266,7 @@ def test_check_sentence_validates_term_records_grammar_error_and_scopes_owner(
 def test_word_family_returns_forms_and_scopes_owner(vocab_client: TestClient, monkeypatch) -> None:
     from app.services import llm_service
 
-    monkeypatch.setattr(llm_service, "_judge_json", lambda prompt, schema: {
+    monkeypatch.setattr(llm_service, "_fast_json", lambda *args, **kwargs: {
         "word_family": [
             {"word": "decide", "part_of_speech": "Verb"},
             {"word": "Decision", "part_of_speech": "noun"},

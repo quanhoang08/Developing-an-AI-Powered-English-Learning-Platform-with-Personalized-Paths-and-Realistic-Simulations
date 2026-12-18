@@ -1,0 +1,981 @@
+[
+ {
+  "id": "pvi01",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Lớp IELTS Nền tảng của trung tâm có tối đa bao nhiêu học viên?",
+  "answerable": true,
+  "evidence": "Lớp IELTS Nền tảng có tối đa 17 học viên.",
+  "keywords": [
+   [
+    "17"
+   ]
+  ]
+ },
+ {
+  "id": "pvi02",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Học phí khóa Giao tiếp Cơ bản là bao nhiêu?",
+  "answerable": true,
+  "evidence": "Học phí khóa Giao tiếp Cơ bản là 4 triệu 850 nghìn đồng cho 36 buổi.",
+  "keywords": [
+   [
+    "4 triệu 850",
+    "4.850.000",
+    "4,85",
+    "4.850"
+   ]
+  ]
+ },
+ {
+  "id": "pvi03",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Thư viện đóng cửa lúc mấy giờ vào thứ Ba và thứ Năm?",
+  "answerable": true,
+  "evidence": "Thư viện mở cửa đến 21 giờ 40 vào các ngày thứ Ba và thứ Năm.",
+  "keywords": [
+   [
+    "21 giờ 40",
+    "21:40",
+    "21h40",
+    "21.40"
+   ]
+  ]
+ },
+ {
+  "id": "pvi04",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Phòng luyện nói nằm ở đâu?",
+  "answerable": true,
+  "evidence": "Phòng luyện nói nằm ở phòng Sao Mai trên tầng 4.",
+  "keywords": [
+   [
+    "Sao Mai"
+   ]
+  ]
+ },
+ {
+  "id": "pvi05",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Ai phụ trách khóa luyện thi TOEIC?",
+  "answerable": true,
+  "evidence": "Thầy Lê Quang Hiển phụ trách khóa luyện thi TOEIC.",
+  "keywords": [
+   [
+    "Hiển"
+   ]
+  ]
+ },
+ {
+  "id": "pvi06",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Học viên được bảo lưu khóa học tối đa bao lâu?",
+  "answerable": true,
+  "evidence": "Học viên được bảo lưu khóa học tối đa 45 ngày.",
+  "keywords": [
+   [
+    "45"
+   ]
+  ]
+ },
+ {
+  "id": "pvi07",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Điểm đạt bài kiểm tra cuối khóa là bao nhiêu?",
+  "answerable": true,
+  "evidence": "Điểm đạt bài kiểm tra cuối khóa là 68 trên 100.",
+  "keywords": [
+   [
+    "68"
+   ]
+  ]
+ },
+ {
+  "id": "pvi08",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Mật khẩu wifi của trung tâm là gì?",
+  "answerable": true,
+  "evidence": "Mật khẩu wifi của khu học tập là LamTrang2024.",
+  "keywords": [
+   [
+    "LamTrang"
+   ]
+  ]
+ },
+ {
+  "id": "pvi09",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Đi trễ bao nhiêu phút thì học viên không được vào lớp?",
+  "answerable": true,
+  "evidence": "Học viên đi trễ quá 12 phút sẽ không được vào lớp.",
+  "keywords": [
+   [
+    "12"
+   ]
+  ]
+ },
+ {
+  "id": "pvi10",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Phí cấp lại thẻ học viên là bao nhiêu?",
+  "answerable": true,
+  "evidence": "Phí cấp lại thẻ học viên là 70 nghìn đồng.",
+  "keywords": [
+   [
+    "70"
+   ]
+  ]
+ },
+ {
+  "id": "pvi11",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Thi thử IELTS được tổ chức vào ngày nào trong tháng?",
+  "answerable": true,
+  "evidence": "Buổi thi thử IELTS được tổ chức vào Chủ nhật đầu tiên của mỗi tháng.",
+  "keywords": [
+   [
+    "Chủ nhật đầu"
+   ]
+  ]
+ },
+ {
+  "id": "pvi12",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Ai quản lý căng tin của trung tâm?",
+  "answerable": true,
+  "evidence": "Căng tin trung tâm do chị Đặng Thu Vân quản lý.",
+  "keywords": [
+   [
+    "Thu Vân"
+   ]
+  ]
+ },
+ {
+  "id": "pvi13",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Đăng ký cùng lúc hai khóa được giảm bao nhiêu phần trăm học phí?",
+  "answerable": true,
+  "evidence": "Học viên đăng ký cùng lúc hai khóa được giảm 15% học phí.",
+  "keywords": [
+   [
+    "15"
+   ]
+  ]
+ },
+ {
+  "id": "pvi14",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Giáo trình được phát vào buổi học thứ mấy?",
+  "answerable": true,
+  "evidence": "Giáo trình được phát vào buổi học thứ 7 của mỗi khóa.",
+  "keywords": [
+   [
+    "7",
+    "thứ bảy"
+   ]
+  ]
+ },
+ {
+  "id": "pvi15",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Bãi gửi xe của trung tâm nằm ở đâu?",
+  "answerable": true,
+  "evidence": "Bãi gửi xe nằm phía sau tòa nhà B và đóng cửa lúc 22 giờ.",
+  "keywords": [
+   [
+    "tòa nhà B"
+   ]
+  ]
+ },
+ {
+  "id": "pvi16",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Số đường dây nóng hỗ trợ học viên là gì?",
+  "answerable": true,
+  "evidence": "Số đường dây nóng hỗ trợ học viên là 1900 5521.",
+  "keywords": [
+   [
+    "1900 5521",
+    "19005521",
+    "1900.5521"
+   ]
+  ]
+ },
+ {
+  "id": "pvi17",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Lớp thiếu nhi học vào lúc nào?",
+  "answerable": true,
+  "evidence": "Lớp thiếu nhi học vào các buổi chiều thứ Bảy từ 14 giờ đến 15 giờ 30.",
+  "keywords": [
+   [
+    "14"
+   ]
+  ]
+ },
+ {
+  "id": "pvi18",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Vắng quá bao nhiêu buổi thì học viên không được cấp chứng nhận hoàn thành?",
+  "answerable": true,
+  "evidence": "Học viên vắng quá 6 buổi trong một khóa sẽ không được cấp chứng nhận hoàn thành.",
+  "keywords": [
+   [
+    "6",
+    "sáu"
+   ]
+  ]
+ },
+ {
+  "id": "pvi19",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Phòng học máy có bao nhiêu máy tính?",
+  "answerable": true,
+  "evidence": "Phòng học máy có 24 máy tính.",
+  "keywords": [
+   [
+    "24"
+   ]
+  ]
+ },
+ {
+  "id": "pvi20",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Chứng chỉ nội bộ của trung tâm có giá trị trong bao lâu?",
+  "answerable": true,
+  "evidence": "Chứng chỉ nội bộ của trung tâm có giá trị trong 2 năm.",
+  "keywords": [
+   [
+    "2 năm",
+    "hai năm"
+   ]
+  ]
+ },
+ {
+  "id": "pvi21",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Học bổng Hoa Sen dành cho bao nhiêu học viên mỗi quý?",
+  "answerable": true,
+  "evidence": "Học bổng Hoa Sen dành cho 5 học viên có điểm đầu vào cao nhất mỗi quý.",
+  "keywords": [
+   [
+    "5"
+   ]
+  ]
+ },
+ {
+  "id": "pvi22",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Hạn nộp học phí là ngày nào hằng tháng?",
+  "answerable": true,
+  "evidence": "Hạn nộp học phí là ngày 8 hằng tháng.",
+  "keywords": [
+   [
+    "8"
+   ]
+  ]
+ },
+ {
+  "id": "pvi23",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Giáo viên bản ngữ của trung tâm tên gì?",
+  "answerable": true,
+  "evidence": "Giáo viên bản ngữ duy nhất của trung tâm là cô Rachel Dunmore đến từ Úc.",
+  "keywords": [
+   [
+    "Dunmore"
+   ]
+  ]
+ },
+ {
+  "id": "pvi24",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Quầy lễ tân bắt đầu làm việc lúc mấy giờ?",
+  "answerable": true,
+  "evidence": "Quầy lễ tân làm việc từ 7 giờ 15 sáng.",
+  "keywords": [
+   [
+    "7 giờ 15",
+    "7h15",
+    "7:15",
+    "07:15",
+    "7.15"
+   ]
+  ]
+ },
+ {
+  "id": "pvi25",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Mỗi học viên được mượn tối đa bao nhiêu cuốn sách?",
+  "answerable": true,
+  "evidence": "Mỗi học viên được mượn tối đa 4 cuốn sách trong 10 ngày.",
+  "keywords": [
+   [
+    "4",
+    "bốn"
+   ]
+  ]
+ },
+ {
+  "id": "pvi26",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Câu lạc bộ hội thoại họp vào lúc nào?",
+  "answerable": true,
+  "evidence": "Câu lạc bộ hội thoại họp vào tối thứ Tư lúc 19 giờ 15.",
+  "keywords": [
+   [
+    "19"
+   ]
+  ]
+ },
+ {
+  "id": "pvi27",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Trung tâm nghỉ Tết bao nhiêu ngày?",
+  "answerable": true,
+  "evidence": "Trung tâm nghỉ Tết 9 ngày liên tục.",
+  "keywords": [
+   [
+    "9",
+    "chín"
+   ]
+  ]
+ },
+ {
+  "id": "pvi28",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Học viên nộp đơn xin chuyển lớp cho ai?",
+  "answerable": true,
+  "evidence": "Học viên nộp đơn xin chuyển lớp cho cô Phạm Ngọc Diệp.",
+  "keywords": [
+   [
+    "Ngọc Diệp"
+   ]
+  ]
+ },
+ {
+  "id": "pvi29",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Phí thi chứng chỉ nội bộ là bao nhiêu?",
+  "answerable": true,
+  "evidence": "Phí thi chứng chỉ nội bộ là 350 nghìn đồng.",
+  "keywords": [
+   [
+    "350"
+   ]
+  ]
+ },
+ {
+  "id": "pvix01",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Học phí khóa IELTS Nâng cao là bao nhiêu?",
+  "answerable": false,
+  "evidence": "",
+  "keywords": []
+ },
+ {
+  "id": "pvix02",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Trung tâm có chi nhánh ở Đà Nẵng không?",
+  "answerable": false,
+  "evidence": "",
+  "keywords": []
+ },
+ {
+  "id": "pvix03",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Giáo viên dạy lớp thiếu nhi tên gì?",
+  "answerable": false,
+  "evidence": "",
+  "keywords": []
+ },
+ {
+  "id": "pvix04",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Phòng học máy mở cửa lúc mấy giờ?",
+  "answerable": false,
+  "evidence": "",
+  "keywords": []
+ },
+ {
+  "id": "pvix05",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Thư viện có bao nhiêu đầu sách?",
+  "answerable": false,
+  "evidence": "",
+  "keywords": []
+ },
+ {
+  "id": "pvix06",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Trung tâm được thành lập vào năm nào?",
+  "answerable": false,
+  "evidence": "",
+  "keywords": []
+ },
+ {
+  "id": "pvix07",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Học phí lớp thiếu nhi là bao nhiêu?",
+  "answerable": false,
+  "evidence": "",
+  "keywords": []
+ },
+ {
+  "id": "pvix08",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Căng tin bán những món gì?",
+  "answerable": false,
+  "evidence": "",
+  "keywords": []
+ },
+ {
+  "id": "pvix09",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Điểm đầu vào tối thiểu để vào lớp TOEIC là bao nhiêu?",
+  "answerable": false,
+  "evidence": "",
+  "keywords": []
+ },
+ {
+  "id": "pvix10",
+  "doc": "vi_sotay_hoamai.txt",
+  "lang": "vi",
+  "question": "Phí gửi xe mỗi tháng là bao nhiêu?",
+  "answerable": false,
+  "evidence": "",
+  "keywords": []
+ },
+ {
+  "id": "pen01",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "How many students can join the Advanced Writing workshop?",
+  "answerable": true,
+  "evidence": "The Advanced Writing workshop admits at most 14 students.",
+  "keywords": [
+   [
+    "14",
+    "fourteen"
+   ]
+  ]
+ },
+ {
+  "id": "pen02",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "How much does the Evening Conversation course cost?",
+  "answerable": true,
+  "evidence": "The Evening Conversation course costs 612 dollars for 24 sessions.",
+  "keywords": [
+   [
+    "612"
+   ]
+  ]
+ },
+ {
+  "id": "pen03",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "When does the study lounge close on Mondays and Wednesdays?",
+  "answerable": true,
+  "evidence": "The study lounge closes at 8:45 pm on Mondays and Wednesdays.",
+  "keywords": [
+   [
+    "8:45",
+    "8.45",
+    "20:45"
+   ]
+  ]
+ },
+ {
+  "id": "pen04",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "Where is the pronunciation lab?",
+  "answerable": true,
+  "evidence": "The pronunciation lab is in Room Larkspur on the third floor.",
+  "keywords": [
+   [
+    "Larkspur"
+   ]
+  ]
+ },
+ {
+  "id": "pen05",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "Who coordinates the Business English programme?",
+  "answerable": true,
+  "evidence": "Dr. Imogen Faraday coordinates the Business English programme.",
+  "keywords": [
+   [
+    "Faraday"
+   ]
+  ]
+ },
+ {
+  "id": "pen06",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "For how long may students freeze their enrolment?",
+  "answerable": true,
+  "evidence": "Students may freeze their enrolment for up to 38 days.",
+  "keywords": [
+   [
+    "38"
+   ]
+  ]
+ },
+ {
+  "id": "pen07",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "What is the pass mark for the final assessment?",
+  "answerable": true,
+  "evidence": "The pass mark for the final assessment is 73 out of 100.",
+  "keywords": [
+   [
+    "73"
+   ]
+  ]
+ },
+ {
+  "id": "pen08",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "What is the guest wifi password?",
+  "answerable": true,
+  "evidence": "The guest wifi password is HarborLight9.",
+  "keywords": [
+   [
+    "HarborLight9"
+   ]
+  ]
+ },
+ {
+  "id": "pen09",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "After how many minutes late is a student marked absent?",
+  "answerable": true,
+  "evidence": "Latecomers arriving more than 9 minutes after the start are marked absent.",
+  "keywords": [
+   [
+    "9",
+    "nine"
+   ]
+  ]
+ },
+ {
+  "id": "pen10",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "How much does a replacement student card cost?",
+  "answerable": true,
+  "evidence": "A replacement student card costs 12 dollars.",
+  "keywords": [
+   [
+    "12"
+   ]
+  ]
+ },
+ {
+  "id": "pen11",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "When do mock exams take place?",
+  "answerable": true,
+  "evidence": "Mock exams take place on the second Saturday of every month.",
+  "keywords": [
+   [
+    "second Saturday"
+   ]
+  ]
+ },
+ {
+  "id": "pen12",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "Who manages the café?",
+  "answerable": true,
+  "evidence": "The café is managed by Mr. Tobias Wren.",
+  "keywords": [
+   [
+    "Wren"
+   ]
+  ]
+ },
+ {
+  "id": "pen13",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "What discount do students get for enrolling in two courses at once?",
+  "answerable": true,
+  "evidence": "Students who enrol in two courses at once receive an 18 percent discount.",
+  "keywords": [
+   [
+    "18"
+   ]
+  ]
+ },
+ {
+  "id": "pen14",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "In which lesson are course books handed out?",
+  "answerable": true,
+  "evidence": "Course books are handed out in the fifth lesson of each course.",
+  "keywords": [
+   [
+    "fifth",
+    "5th"
+   ]
+  ]
+ },
+ {
+  "id": "pen15",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "Where is the bicycle shed?",
+  "answerable": true,
+  "evidence": "The bicycle shed stands behind the East Wing and is locked at 9:30 pm.",
+  "keywords": [
+   [
+    "East Wing"
+   ]
+  ]
+ },
+ {
+  "id": "pen16",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "What is the student support hotline number?",
+  "answerable": true,
+  "evidence": "The student support hotline is 0800 417 296.",
+  "keywords": [
+   [
+    "417 296",
+    "417296"
+   ]
+  ]
+ },
+ {
+  "id": "pen17",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "When does the junior class meet?",
+  "answerable": true,
+  "evidence": "The junior class meets on Sunday mornings from 10:00 to 11:30.",
+  "keywords": [
+   [
+    "10"
+   ]
+  ]
+ },
+ {
+  "id": "pen18",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "How many missed lessons mean no completion certificate?",
+  "answerable": true,
+  "evidence": "Missing more than 7 lessons in one course means no completion certificate.",
+  "keywords": [
+   [
+    "7",
+    "seven"
+   ]
+  ]
+ },
+ {
+  "id": "pen19",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "How many workstations are in the computer room?",
+  "answerable": true,
+  "evidence": "The computer room holds 31 workstations.",
+  "keywords": [
+   [
+    "31"
+   ]
+  ]
+ },
+ {
+  "id": "pen20",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "How long does the academy certificate stay valid?",
+  "answerable": true,
+  "evidence": "The academy certificate stays valid for 3 years.",
+  "keywords": [
+   [
+    "3 years",
+    "three years"
+   ]
+  ]
+ },
+ {
+  "id": "pen21",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "How many students receive the Kestrel Scholarship each term?",
+  "answerable": true,
+  "evidence": "The Kestrel Scholarship is awarded to 4 students each term.",
+  "keywords": [
+   [
+    "4",
+    "four"
+   ]
+  ]
+ },
+ {
+  "id": "pen22",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "By which day of the month must tuition be paid?",
+  "answerable": true,
+  "evidence": "Tuition must be paid by the 12th day of each month.",
+  "keywords": [
+   [
+    "12"
+   ]
+  ]
+ },
+ {
+  "id": "pen23",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "Who is the academy's native-speaker teacher?",
+  "answerable": true,
+  "evidence": "The only native-speaker teacher is Ms. Priya Nandakumar from Canada.",
+  "keywords": [
+   [
+    "Nandakumar"
+   ]
+  ]
+ },
+ {
+  "id": "pen24",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "What time does the front desk open?",
+  "answerable": true,
+  "evidence": "The front desk opens at 6:50 am.",
+  "keywords": [
+   [
+    "6:50",
+    "6.50",
+    "06:50"
+   ]
+  ]
+ },
+ {
+  "id": "pen25",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "How many books may a student borrow at once?",
+  "answerable": true,
+  "evidence": "Each student may borrow 5 books for 14 days.",
+  "keywords": [
+   [
+    "5",
+    "five"
+   ]
+  ]
+ },
+ {
+  "id": "pen26",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "When does the Debate Club meet?",
+  "answerable": true,
+  "evidence": "The Debate Club meets on Thursday evenings at 18:20.",
+  "keywords": [
+   [
+    "18:20",
+    "6:20",
+    "18.20"
+   ]
+  ]
+ },
+ {
+  "id": "pen27",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "How many days is the academy closed over the winter holiday?",
+  "answerable": true,
+  "evidence": "The academy is closed for 11 consecutive days over the winter holiday.",
+  "keywords": [
+   [
+    "11",
+    "eleven"
+   ]
+  ]
+ },
+ {
+  "id": "pen28",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "Who receives class transfer requests?",
+  "answerable": true,
+  "evidence": "Class transfer requests go to Mr. Callum Ashdown.",
+  "keywords": [
+   [
+    "Ashdown"
+   ]
+  ]
+ },
+ {
+  "id": "pen29",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "How much is the internal exam fee?",
+  "answerable": true,
+  "evidence": "The internal exam fee is 45 dollars.",
+  "keywords": [
+   [
+    "45"
+   ]
+  ]
+ },
+ {
+  "id": "pen30",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "What is the academy's practice app called?",
+  "answerable": true,
+  "evidence": "The academy's practice app is called Northgate Hub.",
+  "keywords": [
+   [
+    "Northgate Hub"
+   ]
+  ]
+ },
+ {
+  "id": "penx01",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "How much does the Advanced Writing workshop cost?",
+  "answerable": false,
+  "evidence": "",
+  "keywords": []
+ },
+ {
+  "id": "penx02",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "Does the academy have a campus in Manchester?",
+  "answerable": false,
+  "evidence": "",
+  "keywords": []
+ },
+ {
+  "id": "penx03",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "Who teaches the junior class?",
+  "answerable": false,
+  "evidence": "",
+  "keywords": []
+ },
+ {
+  "id": "penx04",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "What time does the computer room open?",
+  "answerable": false,
+  "evidence": "",
+  "keywords": []
+ },
+ {
+  "id": "penx05",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "How many books are in the library?",
+  "answerable": false,
+  "evidence": "",
+  "keywords": []
+ },
+ {
+  "id": "penx06",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "In which year was the academy founded?",
+  "answerable": false,
+  "evidence": "",
+  "keywords": []
+ },
+ {
+  "id": "penx07",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "How much is the junior class fee?",
+  "answerable": false,
+  "evidence": "",
+  "keywords": []
+ },
+ {
+  "id": "penx08",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "What food does the café serve?",
+  "answerable": false,
+  "evidence": "",
+  "keywords": []
+ },
+ {
+  "id": "penx09",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "What is the minimum entry score for the Business English programme?",
+  "answerable": false,
+  "evidence": "",
+  "keywords": []
+ },
+ {
+  "id": "penx10",
+  "doc": "en_handbook_northgate.txt",
+  "lang": "en",
+  "question": "How much is the monthly parking fee?",
+  "answerable": false,
+  "evidence": "",
+  "keywords": []
+ }
+]

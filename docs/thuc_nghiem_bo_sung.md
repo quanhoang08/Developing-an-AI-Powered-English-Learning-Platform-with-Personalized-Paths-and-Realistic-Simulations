@@ -305,3 +305,353 @@ Hạn chế: chưa rõ vì sao nhanh hơn nhiều dù VRAM chỉ chênh 0,04 GB 
 - **`trap_note` lệch hàng** (đề nghe): model nhỏ đôi khi gán ghi chú câu này cho câu kia trong cùng một lời gọi. `_with_trap_notes` nay thay ghi chú bằng câu căn cứ khi nó nhắc lựa chọn của câu khác mà không nhắc lựa chọn nào của chính câu mình. Trên 48 câu thật, bước kiểm kích hoạt 9 lần (cận trên vì phép đo có thể bắt nhầm khi hai câu có chữ trùng), thêm 2 lần dự phòng do lỗi gọi model. Thử viết ghi chú riêng từng câu: chậm hơn khoảng 4 s ở trung bình (19,0 so với 14,6 s, mỗi bên 9 lượt), ghi chú dự phòng 2 so với 5, nên giữ cách hiện tại.
 - **Nhúng tài liệu bị treo khi gemma đang nằm trong VRAM** (upload báo `failed`): nạp bge-m3 treo quá 150 s; gỡ các model khác thì nhúng chỉ mất khoảng 5 s. `_embed_ollama_sync` nay đặt timeout 30 s và khi timeout thì gỡ model khác rồi nhúng lại một lần. Nhánh gỡ model chưa chạy trên thật vì lần kiểm Ollama tự đổi model, chưa tái hiện được tình huống treo.
 - **Đo lần 1 rất chậm** (Skim/Scan 105–137 s, Listening 52–77 s) là do thiếu RAM: đo lại khi máy khá hơn, Skim/Scan còn 9–28 s, Listening 14–35 s. Lượt chấm Writing quá hạn 120 s ở lần đo đầu và lần đo thứ hai lúc RAM thấp; chấm Writing xong 17–45 s ở lần đo sau cùng.
+
+## 7. Chuyển model nhanh, tra từ, RAG và Writing sang nemotron-3.5-bolt:e2b-q4_K_M (2026-12)
+
+Model: `nemotron-3.5-bolt:e2b-q4_K_M` (4,1 GB, kiến trúc gemma4, "effective 2B", model suy luận: mặc định có "nghĩ" trước khi trả lời). Máy đo: RTX 4050 Laptop 6 GB VRAM, 15,7 GB RAM, Ollama 0.40.22, `OLLAMA_NUM_PARALLEL=4`. Mọi lời gọi qua Ollama đặt `think=False`, trừ các tác vụ nêu rõ bên dưới; `num_ctx` thống nhất 4096 (`ollama_num_ctx`).
+
+### 7.1. Kết quả đã đo trước khi đổi model
+
+| Tác vụ | Nemotron | Mốc so sánh |
+|---|---|---|
+| Tra từ (80 lượt) | top-1 đúng 96%, 2,1 s | qwen2.5:7b: 79%, 9,9 s |
+| RAG (100 câu có đáp án, 40 câu ngoài tài liệu) | modelfile và base+luật đều ~97% đúng, 88% từ chối đúng, 98–99% đúng ngôn ngữ, 0,4–0,5 s | lumina-rag-qwen: 97% / 82% / 100%, 1,2 s |
+| Writing, bộ tự soạn | Spearman 0,97, tăng đúng thứ tự 9/9, CEFR đúng 53%, 6,7 s | lumina-writing-qwen: 0,97 / 53% / 14,1 s |
+| Writing, bài thật BEA-2019 (40 bài × 3 lần) | Spearman 0,65 (khoảng tin cậy xấp xỉ 0,42–0,80), CEFR ±1 mức 92%, đúng 33% | qwen3 0,31; qwen2.5:7b 0,33; llama 0,27 |
+| Câu hỏi nghe hiểu | 18/18 câu hợp lệ, solver đồng ý khoá 88/90 (98%), trích dẫn nguyên văn 100%, 20,9 s | lumina-fast-gemma: 17/18, 71/85 (84%), 92%, 28,5 s |
+| Quiz thích ứng (13 ca × 2) | thinking tắt: khoá đồng ý 57%, 8,2 s; thinking bật: 77%, 18,2 s | lumina-fast-gemma: 78%, 22,1 s |
+
+Ghi chú:
+- Quiz thích ứng: bootstrap theo ca cho hiệu "bật trừ tắt" là +20 điểm phần trăm, khoảng tin cậy [+2, +38]. Vì vậy `generate_adaptive_quiz` bật thinking.
+- Với RAG, đóng gói luật thành Modelfile không hơn việc gửi cùng luật qua API: luật nay nằm ở `app/utils/rag_rules.py` và gửi theo từng lời gọi.
+- Đã loại: lfm3:1.7b (18/18 lượt tra từ hỏng đầu ra), mistral:7b (modelfile bịa ở 4/7 câu ngoài tài liệu), bản tùy biến nemotron cho Writing (Spearman 0,52 trên BEA, thua bản gốc 0,65), cùng các model cũ gemma2:2b, llama3.2:3b, qwen2.5:3b, qwen3:4b, gemma3:4b.
+- Hạn chế: n = 40 bài BEA nhỏ và được chọn lọc, Spearman 0,65 có khoảng tin cậy rộng; trước khi chuyển tất cả lời gọi sang nemotron, chỉ khoảng 2 trên 12 điểm gọi model nhanh đã được đo, phần còn lại được đo ở mục 7.3.
+
+### 7.2. Ba người dùng cùng lúc (`experiments/run_concurrency.py`)
+
+Sau khi thống nhất `num_ctx` (trước đó RAG đặt 4096 còn nemotron mặc định 65536, Ollama nạp lại model mỗi lần đổi nên bị giật):
+
+| Kịch bản | Thời gian |
+|---|---|
+| 1 người: tra từ / RAG / Writing | 1,9 s / 0,2 s / 5,6 s |
+| 3 người tra từ cùng lúc | khoảng 5 s |
+| 3 người chấm Writing cùng lúc | 14–17 s (gấp khoảng 3 lần chạy một mình; chưa kiểm lý do) |
+| 3 người hỗn hợp | 7–9 s (trước khi sửa `num_ctx`: 19–32 s) |
+| 3 người hỗn hợp có quiz | 14–24 s (trước: 55–79 s) |
+
+Hạn chế: so sánh trước/sau bị lẫn vì đồng thời đổi `num_ctx`, model và thinking; không có mốc chạy lại bằng bộ model chuyên biệt cũ.
+
+### 7.3. Tác vụ sinh bài của model nhanh (`experiments/run_gen_tasks.py`)
+
+11 tác vụ mà app dùng model nhanh nhưng chưa đo: skim_passage, skim_questions, tfng, ielts_exam, free_topic_options, guess_challenge, word_family, rearrange_paragraph, grammar_blocks, story, movie_sentences. Mỗi tác vụ 4 đầu vào × 2 lượt, chạy với thinking tắt và bật; baseline là `lumina-fast-gemma` (gemma3:4b) chỉ chạy thinking tắt. Chỉ kiểm tra **cấu trúc** tự động, không đo độ hay hay đúng nghĩa.
+
+Hai tỉ lệ "đạt": **theo app** là gọi thành công và qua các kiểm tra mà chính app tự ép hoặc lọc (đếm, định dạng, chữ khớp câu gốc, ký tự lạ); **đúng prompt** thêm các yêu cầu có trong prompt nhưng app không ép (tiền tố `spec_`: độ dài, cơ cấu đáp án, đủ 3 đề…). **Cách tách này được làm sau khi đã xem dữ liệu thô**, vì lần chạy đầu bộ kiểm của tôi chặt hơn chính app (ví dụ app so khớp chữ cái nên chịu được câu thiếu dấu chấm cuối); số liệu được tính lại từ kết quả đã lưu, không chạy lại model.
+
+Đúng prompt, nemotron tắt thinking / nemotron bật thinking / gemma tắt thinking (đơn vị: % trên 8 lượt):
+
+| Tác vụ | Nemotron tắt | Nemotron bật | Gemma tắt |
+|---|---|---|---|
+| skim_passage | 75 | 50 | 75 |
+| skim_questions | 100 | 100 | 100 |
+| tfng | 38 | 88 | 88 |
+| ielts_exam | 100 | 88 | 100 |
+| free_topic_options | 100 | 100 | 100 |
+| guess_challenge | 0 | 12 | 0 |
+| word_family | 100 | 100 | 100 |
+| rearrange_paragraph | 100 | 100 | 100 |
+| grammar_blocks | 38 | 25 | 0 |
+| story | 0 | 75 | 100 |
+| movie_sentences | 100 | 100 | 88 |
+
+Thời gian trung bình mỗi lượt: nemotron tắt khoảng 1–7 s, bật khoảng 6–17 s; gemma khoảng 2–11 s. Theo app (thinking tắt), nemotron đạt 100% ở mọi tác vụ trừ guess_challenge (0%) và grammar_blocks (88%).
+
+Ba lỗi thật của nemotron được xử lý:
+- **guess_challenge**: model hay không thay từ đích bằng chỗ trống (nemotron lỗi `ai_bad_output` 6/8 lượt tắt, 7/8 lượt bật; gemma 2/8), hoặc viết nghĩa/đồng nghĩa thay từ đích, hoặc bọc `**` quanh chỗ trống. Đã sửa ở service: tự thay lần xuất hiện đầu của từ đích (cho phép đuôi -s/-ed/-ing), gỡ `**`, và thử lại tối đa 3 lần. Đo sau sửa: 7/8 lượt đạt (88%), 11,5 s mỗi lượt do thử lại; 1 lượt vẫn lỗi sau 3 lần. Lỗi của bộ kiểm cũng được sửa trên đường: biểu thức nhận markdown coi chính chỗ trống `_____` là markdown.
+- **story**: tắt thinking, nemotron viết 38–67 từ cho mục tiêu 80/150 (0/8 đủ dài). Bật thinking cho `generate_story`: 8/8 đạt, 5,7 s.
+- **tfng**: tắt thinking, cơ cấu đáp án đúng yêu cầu chỉ 38%. Bật thinking cho `generate_tfng_questions`: 75% trong lần đo sau sửa (88% ở lần đo bật thinking trước đó), 15,9 s.
+
+Hạn chế:
+- Mỗi ô chỉ 8 lượt, không có khoảng tin cậy; chênh 75% so với 88% ở tfng nằm trong nhiễu.
+- Các số "sau sửa" đo trên mã đã đổi, nên so với số "trước" không phải cặp thử nghiệm độc lập; riêng guess_challenge có ba thay đổi gộp chung (tự thay từ đích, gỡ `**`, thử lại) chưa tách đóng góp từng thay đổi.
+- Baseline gemma chỉ có thinking tắt. Với skim_passage, thinking bật còn kém thinking tắt (50% so với 75%), nên bật thinking không phải lúc nào cũng tốt.
+- Kiểm tra cấu trúc không bắt được chất lượng nội dung: ví dụ từ gây nhiễu của "meticulous" gồm "careful", "precise", vốn đúng nghĩa với từ đích.
+- `solve_toeic_items` cũng dùng model nhanh và vẫn chưa đo.
+
+Dữ liệu thô và báo cáo: `backend/experiments/results/gen_tasks.{jsonl,md}`, `gen_tasks_gemma.*`, `gen_tasks_after.*` (sau sửa guess_challenge bước đầu, chưa thử lại), `gen_tasks_after2.*` (guess_challenge bản cuối); các mục 7.1–7.2 ở `small_model.md`, `generation.md`, `writing_eval*.md`, `item_quality_nemotron.md`, `concurrency.md` cùng thư mục.
+
+### 7.4. Đối chứng RAG có và không có tài liệu (`experiments/run_no_rag.py`, `results/norag_test.md`)
+
+Câu hỏi: tài liệu của người học có thật sự cải thiện câu trả lời so với LLM thuần? Bộ giữ kín (100 câu có đáp án + 40 câu ngoài tài liệu, 10 tài liệu), model nemotron-e2b, ba nhánh trên cùng 140 câu: **closed-book** (chỉ câu hỏi, model không thấy tài liệu; prompt hệ thống chung "trợ lý học tiếng Anh", temperature 0,7), **full-doc** (dán nguyên tài liệu vào prompt cùng luật SYSTEM và few-shot của dự án, không truy hồi) và **rag** (chunk theo câu + bge-m3 top-3, lấy lại kết quả `nemotron-e2b/base+rules` ở mục 7.1).
+
+| Nhánh | Đúng (có đáp án) | Từ chối đúng (ngoài tài liệu) | Số từ TB | Giây/câu |
+|---|---|---|---|---|
+| closed-book | 68/100 (68%, CI 58–76) | 3/40 (8%, CI 3–20) | 248 | 4,9 |
+| full-doc | 97/100 (97%, CI 92–99) | 35/40 (88%, CI 74–95) | 18 | 0,5 |
+| rag | 97/100 (97%, CI 92–99) | 35/40 (88%, CI 74–95) | 18 | 0,5 |
+
+Bootstrap ghép cặp: rag so với closed-book +29,0 điểm % về độ đúng [+19,0, +39,0] và +80,0 điểm % về từ chối đúng [+67,5, +92,5], cả hai có ý nghĩa; rag so với full-doc chênh 0,0 [−4,0, +4,0] và 0,0 [−7,5, +7,5].
+
+Kết luận và hạn chế, cần nêu rõ trong báo cáo:
+- Có tài liệu thì độ đúng tăng từ 68% lên 97% và hành vi "chỉ trả lời theo tài liệu, ngoài tài liệu thì từ chối" từ 8% lên 88%. Closed-book trả lời bừa 37/40 câu ngoài tài liệu, nhưng một phần có thể đúng theo kiến thức chung; chỉ số này đo việc **không bám tài liệu**, không đo sai sự thật.
+- **Closed-book đạt tới 68% vì các tài liệu trong bộ test nói về chủ đề phổ thông** (IELTS Speaking, Pomodoro, mạo từ, câu điều kiện…), model đã biết sẵn. Bộ này vì thế **đánh giá thấp lợi ích của RAG** so với tài liệu riêng của người học (giáo trình, ghi chú, tài liệu nội bộ) mà model không thể biết. Cần bộ tài liệu có nội dung riêng, không có trong dữ liệu huấn luyện, để đo đúng lợi ích này.
+- **RAG và full-doc cho kết quả giống hệt** vì mỗi tài liệu chỉ 280–340 từ, top-3 đoạn 120 từ đã gần như bao trọn tài liệu. Bộ này **không kiểm chứng được giá trị của khâu truy hồi**; muốn kiểm chứng phải dùng tài liệu dài hơn ngữ cảnh hoặc nhiều tài liệu gộp chung.
+- Hai nhánh closed-book và có tài liệu khác nhau cả prompt hệ thống lẫn tham số sinh (closed-book không dùng luật SYSTEM, few-shot và tham số của dự án), nên chênh lệch là tác động chung của "tài liệu + luật", không tách riêng riêng tài liệu. Chỉ số đúng bằng từ khóa khá cứng; câu trả lời closed-book dài (248 từ so với 18) nên dễ trúng từ khóa hơn.
+
+### 7.5. Đối chứng RAG trên tài liệu riêng có nội dung bịa (`experiments/run_private.py`, `results/private.md`)
+
+Mục 7.4 bị hạn chế vì tài liệu nói về chủ đề phổ thông và quá ngắn. Mục này khắc phục hai điểm đó. Tạo hai tài liệu có nội dung **bịa hoàn toàn** (sổ tay học viên của "Trung tâm Anh ngữ Hoa Mai", tiếng Việt, 1360 từ; và "Northgate Language Academy", tiếng Anh, 1078 từ), mỗi tài liệu gồm 30 mục chứa một sự kiện cụ thể (số, tên người, mật khẩu, giờ giấc…) xen câu đệm chung chung. Mỗi tài liệu ~10 đoạn 120 từ nên top-3 phủ khoảng 30% tài liệu. Có 59 câu có đáp án (đáp án nằm đúng một câu trong tài liệu, nhóm từ khóa soạn sẵn) và 20 câu ngoài tài liệu (hỏi đúng loại thông tin nhưng tài liệu không nêu, ví dụ học phí lớp không có trong sổ tay). Bốn nhánh trên cùng 79 câu, nemotron-e2b, `think=False`, `num_ctx` 8192.
+
+| Nhánh | Đúng (có đáp án) | Từ chối đúng (ngoài tài liệu) | Truy hồi trúng đoạn căn cứ | Giây/câu |
+|---|---|---|---|---|
+| closed-book | 5/59 (8%, CI 4–18) | 2/20 (10%, CI 3–30) | - | 3,5 |
+| full-doc | 59/59 (100%, CI 94–100) | 16/20 (80%, CI 58–92) | - | 0,3 |
+| rag3 (top-3) | 59/59 (100%, CI 94–100) | 17/20 (85%, CI 64–95) | 59/59 (100%) | 0,3 |
+| rag1 (top-1) | 57/59 (97%, CI 88–99) | 17/20 (85%, CI 64–95) | 57/59 (97%) | 0,3 |
+
+Bootstrap ghép cặp: rag3 so với closed-book +91,5 điểm % về độ đúng [+83,1, +98,3] và +75,0 điểm % về từ chối đúng [+50,0, +95,0], cả hai có ý nghĩa; rag3 so với full-doc 0,0 [0,0, 0,0] về độ đúng và +5,0 [0,0, +15,0] về từ chối đúng; rag3 so với rag1 +3,4 [0,0, +8,5].
+
+Nhận xét:
+- Với tài liệu model không thể biết, không có tài liệu thì gần như không trả lời đúng (8%, mức trúng có thể do đoán số) và hầu như không từ chối (10%); có tài liệu qua RAG thì 100% đúng. Đây là bằng chứng trực tiếp cho lợi ích của RAG trên tài liệu riêng, lớn hơn nhiều so với 68% → 97% của mục 7.4.
+- RAG ngang full-doc ở độ đúng (100%) nhưng gọn hơn: prompt chỉ 3 đoạn thay vì cả tài liệu, nên quy mô tài liệu lớn hơn ngữ cảnh model vẫn dùng được; trên bộ này độ trễ hai nhánh như nhau (0,3 s).
+
+Hạn chế:
+- **Truy hồi quá dễ:** 100% trúng ở top-3 và 97% ở top-1 vì câu hỏi viết bám sát từ ngữ của câu căn cứ (cùng người soạn) và tài liệu chỉ 10 đoạn. Chưa kiểm được truy hồi khi câu hỏi diễn đạt khác hẳn (paraphrase), tài liệu dài hàng chục trang, hoặc nhiều tài liệu gộp chung; vì vậy mục này chưa chứng minh giá trị của bge-m3 so với các cách truy hồi khác (đã so ở `thuc_nghiem_rag_ollama.md`).
+- Tài liệu và câu hỏi do cùng một người soạn bằng mẫu câu, một sự kiện mỗi mục, đều là sự kiện đơn giản; chưa phản ánh tài liệu thật (giáo trình, bài báo) có nhiều ý liên kết. Mẫu nhỏ: 59 + 20 câu, khoảng tin cậy phần từ chối rộng (CI 64–95).
+- Từ chối đúng vẫn chỉ 80–85%: 3–4 câu ngoài tài liệu vẫn bị trả lời (có thể bịa); chưa xem tay từng câu.
+- Nhánh closed-book khác các nhánh còn lại cả về prompt hệ thống lẫn tham số, như ở 7.4.
+
+### 7.6. Truy hồi khó: kho gộp, câu hỏi diễn đạt lại và khác ngôn ngữ (`experiments/run_hard_retrieval.py`, `results/hard_retrieval.md`)
+
+Mục 7.5 cho truy hồi trúng 97–100% vì câu hỏi bám sát từ ngữ tài liệu và chỉ có một tài liệu trong kho. Mục này làm khó hơn hai điểm: (1) **gộp 12 tài liệu vào một kho** (hai tài liệu riêng của 7.5 và 10 tài liệu của `corpus_test`), truy hồi không biết câu hỏi thuộc tài liệu nào; (2) **ba kiểu câu hỏi** cho 59 câu có đáp án: `orig` (như 7.5), `para` (nemotron diễn đạt lại, yêu cầu tránh từ đặc trưng, cùng ngôn ngữ) và `cross` (nemotron dịch sang ngôn ngữ còn lại: câu hỏi tiếng Việt cho tài liệu tiếng Anh và ngược lại). Độ trùng từ (từ ≥ 4 ký tự) giữa câu hỏi và câu căn cứ: orig 0,72, para 0,19, cross 0,02. Chunk theo câu, 120 từ, chồng lấp 1 câu như hệ thống; so BM25, dense (bge-m3) và hybrid (RRF).
+
+| Bộ truy hồi | Kiểu câu hỏi | hit@1 | hit@3 | hit@5 | MRR@5 |
+|---|---|---|---|---|---|
+| bm25 | orig | 95% | 100% | 100% | 0,97 |
+| bm25 | para | 37% | 56% | 63% | 0,47 |
+| bm25 | cross | 0% | 3% | 3% | 0,01 |
+| dense | orig | 90% | 95% | 98% | 0,93 |
+| dense | para | 66% | 90% | 95% | 0,78 |
+| dense | cross | 46% | 85% | 97% | 0,67 |
+| hybrid | orig | 98% | 100% | 100% | 0,99 |
+| hybrid | para | 64% | 86% | 97% | 0,76 |
+| hybrid | cross | 2% | 12% | 17% | 0,07 |
+
+(n = 59 mỗi ô; khoảng tin cậy Wilson 95% đầy đủ ở `hard_retrieval.md`, ví dụ dense para hit@3 90% có CI 80–95, bm25 para hit@3 56% có CI 43–68.)
+
+Câu trả lời end-to-end (top-3 của kho gộp, cùng luật SYSTEM và few-shot như 7.5):
+
+| Bộ truy hồi | Kiểu | Đúng (có đáp án) | Từ chối đúng (ngoài tài liệu, 20 câu) |
+|---|---|---|---|
+| dense | orig | 55/59 (93%, CI 84–97) | 15/20 (75%, CI 53–89) |
+| dense | para | 52/59 (88%, CI 77–94) | - |
+| hybrid | orig | 59/59 (100%, CI 94–100) | 14/20 (70%, CI 48–85) |
+| hybrid | para | 49/59 (83%, CI 72–91) | - |
+
+Nhận xét:
+- Khi câu hỏi không dùng đúng từ ngữ của tài liệu, truy hồi theo từ khóa gục: BM25 tụt từ 100% xuống 56% (hit@3) với câu diễn đạt lại và 3% với câu khác ngôn ngữ, còn **dense bge-m3 giữ 90% và 85%**. Với người học hỏi bằng tiếng Việt về tài liệu tiếng Anh (hoặc ngược lại), dense là lựa chọn duy nhất dùng được trong ba cách, đây là lý do cụ thể cho việc hệ thống dùng truy hồi vector đa ngữ.
+- Hybrid RRF hơn dense ở câu `orig` (98% so với 90% hit@1) nhưng **kém rõ rệt ở câu khác ngôn ngữ** (hit@3 12% so với 85%) vì thứ hạng BM25 gần như ngẫu nhiên kéo xuống khi hợp nhất, và ngang dense ở câu diễn đạt lại. Kết quả này khớp nhận định ở `thuc_nghiem_rag_ollama.md` rằng hybrid không cải thiện tổng thể, nên hệ thống giữ dense.
+- Độ đúng cuối cùng giảm theo độ khó: dense 93% (orig) và 88% (para); hybrid 100% và 83%. Khi truy hồi sót đoạn căn cứ ở top-3 thì câu trả lời sai hoặc bị từ chối. Từ chối đúng với câu ngoài tài liệu giảm từ 85% (một tài liệu, mục 7.5) xuống 70–75% khi kho gộp, vì truy hồi trả về các đoạn gần nghĩa của tài liệu khác khiến model dễ trả lời bừa.
+
+Hạn chế:
+- Câu `para` và `cross` do nemotron sinh, **chưa kiểm tay từng câu**. Có câu bị lệch ý (ví dụ "IELTS Nền tảng" thành "IELTS cơ bản", "Giao tiếp Cơ bản" thành "Giao tiếp nền tảng"); độ khó thực của bộ vì thế có phần nhiễu và có thể đánh giá thấp truy hồi khi câu hỏi đã đổi tên khóa học. Người học thật diễn đạt khác hơn model.
+- Kho chỉ 12 tài liệu (~44 đoạn), tài liệu riêng theo mẫu câu một sự kiện mỗi mục; mẫu 59 câu, một lần chạy, không lặp. Chưa thử kho lớn (hàng trăm tài liệu) nên chưa biết dense còn giữ được mức này không.
+- Chỉ xét chunk theo câu 120 từ (đã chọn ở thuc_nghiem_rag_ollama.md); chưa thử reranker hay sinh nhiều câu hỏi (query rewriting) để cải thiện hit@1 của dense (66% ở câu diễn đạt lại).
+- Các phép đo ở 7.5–7.6 chạy qua Ollama 0.40.22 và 0.40.24: Ollama tự cập nhật giữa hai lần chạy; số đo bước truy hồi (embedding bge-m3) không bị ảnh hưởng, nhưng chưa kiểm xem câu trả lời sinh ra có khác giữa hai phiên bản.
+
+### 7.7. Đo cá nhân hóa của Adaptive Learning Engine (`experiments/run_personalization.py`, `results/personalization.md`)
+
+Cá nhân hóa của hệ thống là bộ máy ôn lỗi thích ứng: `priority_queue_service.error_priority` xếp lỗi theo mức ưu tiên (level thấp, lỗi mới, loại lỗi hay lặp), `adaptive_service.generate_quiz` lấy tối đa 8 lỗi đầu hàng đợi, `llm_service.generate_adaptive_quiz` sinh đề nhắm vào các lỗi đó, và `submit_quiz_attempt` tăng level khi làm đúng. Có hai phép đo.
+
+**A. Đề sinh ra có nhắm đúng lỗi của người học không.** 6 hồ sơ người học giả lập (A2/B1/B2), mỗi hồ sơ 6 lỗi theo định dạng app ghi vào `user_errors` (ngữ pháp, từ vựng gần nghĩa, chính tả, phát âm, lịch sự…). Hai loại đề, mỗi hồ sơ 3 lần × 6 câu, nemotron-e2b với thinking bật như đường chạy thật: **adaptive** (sinh từ 6 lỗi của hồ sơ) và **generic** (đề dự phòng 2 chủ đề rộng mà app dùng cho người dùng chưa có lỗi, tức là không cá nhân hóa). Thu được 84 câu adaptive và 91 câu generic hợp lệ sau bước kiểm chứng đáp án.
+
+Chỉ số **không cần giám khảo**: với lỗi từ vựng/chính tả có cặp từ rõ ràng (11 trong 36 lỗi, ví dụ make/do, borrow/lend, say/tell), câu hỏi coi là nhắm đúng lỗi nếu chứa đủ các từ của cặp.
+
+| Đề | Câu chứa cặp từ của một lỗi từ vựng bất kỳ trong hồ sơ | Câu chứa cặp từ của đúng lỗi được trỏ tới | Câu chép nguyên câu sai của người học |
+|---|---|---|---|
+| adaptive | 23/84 (27%, CI 19–38) | 23/23 (100%, CI 86–100) | 14/84 (17%, CI 10–26) |
+| generic | 5/91 (5%, CI 2–12) | - | 0/91 (0%, CI 0–4) |
+
+- Khi model được giao một lỗi từ vựng cụ thể, câu sinh ra luôn chứa đúng cặp từ đó (23/23); đề generic chỉ chạm cặp từ của hồ sơ ở 5% số câu. Đây là bằng chứng rằng đề cá nhân hóa thật sự khác đề chung ở các lỗi có thể kiểm bằng từ khóa.
+- **Khuyết điểm tìm được:** 17% câu adaptive chép nguyên câu sai của người học (ví dụ câu hỏi chỉ là "She is a engineer." hoặc "My brother is much more taller than I am.") dù prompt ghi "do not copy the learner's sentence"; đề generic không có hiện tượng này. Cần sửa prompt hoặc thêm bộ lọc loại câu chứa nguyên văn lỗi.
+
+**Giám khảo tự động (llama3.1:8b, khác họ với nemotron) không đáng tin nên không dùng làm bằng chứng.** Nó cho biết câu có luyện một trong 6 lỗi của hồ sơ không: adaptive 56/84 (67%), generic 62/91 (68%), tức là không phân biệt được hai loại đề. Xem tay một mẫu 28 câu cho thấy giám khảo sai cả hai chiều: bỏ sót câu thì quá khứ thuộc lỗi "tenses" của đề adaptive (trả −1), và gán nhầm câu "is/are" của đề generic cho lỗi "so sánh hơn" (trả chỉ số 0). Vì vậy chỉ số này nhiễu và **không kết luận được** về lỗi ngữ pháp, nơi không có cặp từ để kiểm bằng từ khóa. Việc xem tay mẫu do trợ lý đọc, không phải người chấm độc lập.
+
+**B. Mô phỏng hàng đợi ưu tiên (không dùng LLM).** 200 người học giả lập × 12 buổi × 8 câu, 18 lỗi mỗi người, so ba cách chọn lỗi: `priority` (đúng hàm `error_priority` của app), `newest` (lỗi mới nhất trước) và `random`. Mô hình người học là **giả định tự đặt**, không đo từ người thật: đúng với xác suất 0,25 + 0,75 × m; m tăng 0,15 × (1 − m) khi đúng và 0,05 × (1 − m) khi sai; app tăng level lỗi khi đúng.
+
+| Chính sách | Thành thạo TB sau buổi 4 | sau buổi 8 | sau buổi 12 |
+|---|---|---|---|
+| priority | 0,347 | 0,462 | 0,562 |
+| newest | 0,340 | 0,429 | 0,489 |
+| random | 0,346 | 0,457 | 0,556 |
+
+Sau buổi 12, `priority` hơn `random` +0,006 (khoảng tin cậy bootstrap 95% theo người học giả lập [+0,003, +0,008]) và hơn `newest` +0,073 [+0,072, +0,075]. Nghĩa là hàng đợi ưu tiên hơn rõ cách chỉ ôn lỗi mới nhất, nhưng **chỉ hơn chọn ngẫu nhiên một chút xíu** trong mô hình này (chênh lệch có ý nghĩa thống kê nhưng nhỏ về thực tế), vì với 18 lỗi và 8 câu mỗi buổi thì chọn ngẫu nhiên cũng phủ gần hết lỗi. Kết quả phụ thuộc hoàn toàn vào giả định người học, nên chỉ là kiểm tra hợp lý của thuật toán.
+
+Hạn chế chung và cách trình bày trong báo cáo:
+- Cả hai phép đo dùng hồ sơ người học giả lập (6 hồ sơ soạn tay, 11 lỗi có từ khóa); **chưa có bằng chứng trên người học thật** về việc cá nhân hóa giúp học tốt hơn (điểm số, độ giữ chân, tiến bộ theo thời gian). Muốn có bằng chứng đó cần thử nghiệm có đối chứng với người dùng thật (nhóm dùng đề thích ứng và nhóm dùng đề chung), vượt phạm vi các thực nghiệm này.
+- Trục "cá nhân hóa" của hệ thống hiện là xếp hạng theo luật và sinh đề theo lỗi, phần "AI" là sinh đề; chưa có mô hình học máy riêng về người học (ví dụ ước lượng trình độ theo thời gian). Nên mô tả đúng như vậy trong báo cáo, tránh nói cá nhân hóa bằng AI nếu không có thêm bằng chứng.
+- Chỉ số từ khóa thêm sau khi xem giám khảo nhầm, nên là phân tích hậu nghiệm; chỉ phủ 11 trong 36 lỗi.
+
+**Sửa lỗi chép nguyên câu sai (2026-12).** `llm_service.generate_adaptive_quiz` nay bỏ các câu mà đề bài chứa nguyên văn `original_text` của một lỗi nguồn (so khớp không phân biệt hoa thường, dấu câu, khoảng trắng; chỉ xét `original_text` từ 8 ký tự trở lên). Chạy lại đề adaptive (6 hồ sơ × 3 lần, cùng cấu hình, kết quả ở `personalization_quiz_filtered.jsonl`):
+
+| | Trước | Sau |
+|---|---|---|
+| Câu hợp lệ / TB mỗi đề (yêu cầu 6) | 84 / 4,67 | 76 / 4,22 |
+| Đề bài chép nguyên câu sai | 12/84 (14%, CI 8–23) | 0/76 (0%, CI 0–5) |
+| Đề bài hoặc lựa chọn chứa câu sai | 14/84 (17%, CI 10–26) | 8/76 (11%, CI 5–19) |
+| Câu chứa cặp từ của một lỗi từ vựng của hồ sơ | 23/84 (27%) | 24/76 (32%) |
+
+Đề bài chép nguyên câu sai biến mất (12 → 0). Phần còn lại ở dòng thứ ba là câu sai xuất hiện làm lựa chọn nhiễu, là cách ra đề hợp lệ nên không lọc. Cái giá: mỗi đề mất thêm khoảng 0,45 câu (4,67 → 4,22 trên 6 yêu cầu), vì app chỉ sinh dư 1 câu rồi mới lọc; sự thiếu hụt này đã có từ trước do bước kiểm chứng đáp án. Hai lần chạy khác nhau ngẫu nhiên nên chênh lệch 84 so với 76 câu nằm trong dao động chạy lại, chưa tách riêng tác động của bộ lọc lên số câu; chưa tăng số câu sinh dư để bù.
+
+**Tăng số câu sinh dư từ 1 lên 2 (2026-12). [KẾT LUẬN NÀY ĐÃ BỊ BÁC Ở MỤC 7.8: đo xen kẽ cho thấy không thêm câu, đã hoàn lại 1.]** Hằng `_ADAPTIVE_EXTRA = 2` trong `llm_service.generate_adaptive_quiz` (trước đó cố định `num_questions + 1`). Cùng 6 hồ sơ × 3 lần (kết quả ở `personalization_quiz_extra2.jsonl`), yêu cầu 6 câu mỗi đề:
+
+| | Sinh dư 1, không lọc | Sinh dư 1, có lọc chép câu sai | Sinh dư 2, có lọc |
+|---|---|---|---|
+| Số câu hợp lệ / TB mỗi đề | 84 / 4,67 | 76 / 4,22 | 86 / 4,78 |
+| Đề đủ 6 câu | 6/18 | 2/18 | 9/18 |
+| Đề bài chép nguyên câu sai | 12/84 (14%) | 0/76 (0%) | 0/86 (0%, CI 0–4) |
+| Câu chứa cặp từ của lỗi từ vựng | 23/84 (27%) | 24/76 (32%) | 21/86 (24%, CI 17–34) |
+| Giây mỗi đề | không đo | không đo | 23,4 |
+
+Sinh dư 2 đưa số câu trung bình về 4,78 (nhỉnh hơn cả khi chưa lọc) và số đề đủ 6 câu từ 2/18 lên 9/18, vẫn không còn đề bài chép nguyên câu sai. Tỉ lệ câu chứa đúng cặp từ giữa ba lần chạy dao động 24–32% nên coi là không đổi (khoảng tin cậy chồng nhau). Hạn chế: thời gian mỗi đề chỉ có số của lần chạy cuối (23,4 s), chưa có mốc cùng điều kiện để biết chi phí thêm một câu sinh dư; mẫu 18 đề mỗi cột và mỗi cột là một lần chạy, chênh 9/18 so với 6/18 hay 2/18 chưa chắc ngoài dao động chạy lại; lần chạy trước có thể chịu cả khác biệt tải máy. Nửa số đề vẫn thiếu câu (TB 4,78/6), nguyên nhân chính là bước kiểm chứng đáp án loại câu, chưa xử lý.
+
+### 7.8. Xử lý các hạn chế còn lại của mục 7.3–7.7 (2026-12)
+
+**Đính chính mục 7.7 (sinh dư 2 câu).** Kết luận "sinh dư 2 tăng số câu mỗi đề" ở trên **sai**: nó dựa trên một lần chạy mỗi cột, và chênh lệch chỉ là dao động giữa các lần chạy. Đo lại bằng cách chạy **xen kẽ** sinh dư 1 và 2 trên cùng hồ sơ và lần (6 hồ sơ × 6 lần = 36 cặp, `personalization_ab.jsonl`, `run_personalization.py ab`):
+
+| | Sinh dư 1 | Sinh dư 2 |
+|---|---|---|
+| Số câu hợp lệ TB mỗi đề (yêu cầu 6) | 4,83 | 4,75 |
+| Đề đủ 6 câu | 14/36 | 15/36 |
+| Đề bài chép nguyên câu sai | 0/174 (0%, CI 0–2) | 0/171 (0%, CI 0–2) |
+| Câu chứa cặp từ của lỗi từ vựng | 50/174 (29%) | 45/171 (26%) |
+| Giây mỗi đề (TB / trung vị / p90) | 20,6 / 20,8 / 23,3 | 23,5 / 23,1 / 27,5 |
+
+Chênh số câu (2 − 1) theo cặp: −0,08 [−0,58, +0,39]; chênh thời gian +2,9 s [+1,9, +4,0]. Sinh dư 2 không thêm câu mà chậm thêm khoảng 2,9 s, nên **đã hoàn lại `_ADAPTIVE_EXTRA = 1`**. Bộ lọc chép câu sai giữ nguyên và vẫn cho 0% đề bài chép (cả hai mức). Bài học cho phương pháp: so sánh hai cấu hình phải chạy xen kẽ và lặp, không so hai lần chạy đơn lẻ.
+
+**Kiểm tay câu hỏi truy hồi khó (mục 7.6).** Trợ lý đọc 59 cặp câu gốc/`para`/`cross`, gắn cờ các câu lệch ý: 9 câu `para` (ví dụ đổi tên khóa "Nền tảng" thành "cơ bản", "phòng luyện nói" thành "lớp học phát âm", "đường dây nóng" thành "liên lạc khẩn cấp", "nghỉ Tết" thành "cơ sở lưu trú dịp Tết", mất chữ "internal") và 5 câu `cross` (ví dụ "Ai" bị dịch thành "AI", "mock" bị mất, câu dịch lủng củng). Đây là đánh giá của một người đọc (trợ lý), không phải người chấm độc lập. Tính lại sau khi loại các câu đó:
+
+| Bộ truy hồi | para hit@1 / hit@3 (n = 50) | cross hit@1 / hit@3 (n = 54) |
+|---|---|---|
+| bm25 | 38% / 58% | 0% / 4% |
+| dense | 64% / 88% | 44% / 85% |
+| hybrid | 68% / 86% | 2% / 13% |
+
+Kết luận 7.6 không đổi (dense giữ ~88% và 85% ở hit@3 khi câu hỏi diễn đạt lại hoặc khác ngôn ngữ; BM25 gục; hybrid gục ở khác ngôn ngữ).
+
+**Độ tin cậy của giám khảo ở mục 7.7.** Trợ lý chấm tay mẫu ngẫu nhiên 20 câu adaptive và 20 câu generic (xem câu hỏi, đáp án và 6 lỗi của hồ sơ, rồi quyết định câu luyện lỗi nào hay không lỗi nào; **không mù** vì biết đề thuộc loại nào, một người chấm duy nhất). Giám khảo llama3.1:8b khớp nhãn tay ở 16/20 câu adaptive (80%; cả 4 sai là bỏ sót) và 10/20 câu generic (50%; 9 trong 10 sai là gán nhầm lỗi). Theo nhãn tay, **câu luyện một lỗi của hồ sơ: adaptive 20/20 (100%, CI 84–100), generic 4/20 (20%, CI 8–42)**; giám khảo tự động cho 67% và 68%, tức là đã làm mờ chênh lệch thật. Vì vậy kết luận tin cậy hơn: đề thích ứng bám lỗi của người học, đề chung gần như không. Hạn chế: mỗi nhánh chỉ 20 câu, một người chấm không mù; cần người chấm độc lập và mẫu lớn hơn để chắc.
+
+**Mẫu lớn hơn cho ba tác vụ sinh bài (mục 7.3).** Chạy lại với cấu hình hiện tại của app (`gen_tasks_reps6`, 4 đầu vào × 6 lượt = 24 lượt mỗi tác vụ):
+
+| Tác vụ | Theo app | Đúng prompt | Giây/lượt | Ghi chú |
+|---|---|---|---|---|
+| tfng (thinking bật) | 100% | 96% (23/24) | 14,4 | 1 lượt lệch cơ cấu đáp án |
+| story (thinking bật) | 100% | 75% (18/24) | 5,8 | 6 lượt độ dài ngoài khoảng |
+| guess_challenge (thử lại 3 lần) | 83% (20/24) | 83% | 1,4 | 4 lượt vẫn lỗi `ai_bad_output` |
+
+Hai số trước (tfng 75%, story 100%, mỗi số 8 lượt) dao động so với 24 lượt này, đúng như đã cảnh báo; tfng ổn ở khoảng 96% còn story chỉ đạt 75% đúng độ dài, tức là bật thinking chưa sửa hết lỗi viết quá ngắn/quá dài. guess_challenge vẫn thất bại khoảng 1/6 lượt dù thử lại (chủ yếu khi model viết nghĩa hoặc đồng nghĩa thay vì để chỗ trống).
+
+**Chưa làm được (và vì sao):**
+- **Thử nghiệm có đối chứng với người học thật** (đề thích ứng so với đề chung về điểm, tiến bộ, giữ chân): cần người dùng thật, ngoài phạm vi chạy tự động.
+- **Mô phỏng hàng đợi ưu tiên** vẫn dựa trên mô hình người học giả định; chưa có dữ liệu để hiệu chỉnh tham số.
+- **TOEIC solver (`solve_toeic_items`)** chưa đo vì chưa có bộ đáp án chuẩn độc lập; tự nhất quán của model không đủ làm thước đo.
+- **Đo lại tải 3 người dùng cùng lúc với đối chứng cấu hình cũ** (mục 7.2): cần dựng lại cấu hình cũ (model chuyên biệt, `num_ctx` mặc định, thinking tắt) để so cùng điều kiện; chưa làm.
+- **Truy hồi ở kho lớn, reranker hoặc viết lại truy vấn (mục 7.6):** chưa thử; kho thử nghiệm chỉ 12 tài liệu.
+- **Câu adaptive còn thiếu so với yêu cầu** (TB 4,8/6, nguyên nhân chính là bước kiểm chứng đáp án loại câu): đã thử tăng sinh dư và không có tác dụng; chưa xử lý nguyên nhân gốc.
+
+### 7.9. Truy hồi trên kho lớn và reranker (`experiments/run_large_store.py`, `results/large_store.md`)
+
+Thiết lập: giữ 12 tài liệu của mục 7.6 và thêm **80 tài liệu gây nhiễu** (40 chủ đề × 2 ngôn ngữ) do nemotron sinh, cùng miền giáo dục (nội quy thư viện, học phí, thẻ học viên, giờ căng tin, lịch thi…), mỗi tài liệu ~300 từ có số liệu, giờ giấc, tên giả. Kho thành **271 đoạn** (kho 7.6 chỉ ~44 đoạn, gấp khoảng 6 lần). Tài liệu gây nhiễu **cố ý có thông tin gần giống nhưng khác giá trị** (ví dụ thư viện đóng cửa lúc khác) nên khó hơn kho "sạch". Cùng 59 câu có đáp án × 3 kiểu câu hỏi (orig, para, cross) như 7.6. Thêm bộ truy hồi **rerank**: lấy 10 đoạn đầu của dense, nemotron (thinking tắt, temperature 0) chấm điểm 0–10 cho từng đoạn xem có nêu đáp án không, xếp lại, lấy top-3.
+
+| Bộ truy hồi | Kiểu | hit@1 | hit@3 | hit@5 | Giây truy hồi/câu |
+|---|---|---|---|---|---|
+| bm25 | orig | 78% | 97% | 100% | 0,00 |
+| bm25 | para | 17% | 27% | 32% | 0,00 |
+| bm25 | cross | 0% | 0% | 0% | 0,00 |
+| dense | orig | 49% | 69% | 83% | 0,00 |
+| dense | para | 29% | 41% | 49% | 0,00 |
+| dense | cross | 27% | 42% | 56% | 0,00 |
+| hybrid | orig | 69% | 92% | 98% | 0,00 |
+| hybrid | para | 20% | 39% | 63% | 0,00 |
+| hybrid | cross | 2% | 3% | 5% | 0,00 |
+| rerank | orig | 59% | 85% | 92% | 12,7 |
+| rerank | para | 46% | 66% | 71% | 4,1 |
+| rerank | cross | 41% | 64% | 69% | 3,5 |
+
+(n = 59 mỗi dòng; khoảng tin cậy Wilson đầy đủ ở `large_store.md`, ví dụ dense para hit@3 41% có CI 29–53, rerank para hit@3 66% có CI 53–77. Thời gian orig của rerank có kèm lần nạp model lúc bắt đầu nên cao hơn hai kiểu còn lại; thời gian truy hồi thuần của dense/bm25/hybrid không đáng kể so với thời gian gọi model.)
+
+Câu trả lời end-to-end (top-3, cùng luật SYSTEM và few-shot như 7.5):
+
+| Bộ truy hồi | Kiểu | Đúng (có đáp án) | Từ chối đúng (ngoài tài liệu, 20 câu) |
+|---|---|---|---|
+| dense | orig | 42/59 (71%) | 13/20 (65%) |
+| dense | para | 24/59 (41%) | - |
+| rerank | orig | 49/59 (83%) | 14/20 (70%) |
+| rerank | para | 38/59 (64%) | - |
+
+Rerank so với dense (bootstrap ghép cặp 95%): orig +11,9 điểm % [+1,7, +22,0], para +23,7 điểm % [+13,6, +35,6]; cả hai có ý nghĩa.
+
+Giới hạn trên của reranker (gold có nằm trong tập ứng viên không, n = 59 mỗi ô):
+
+| Tập ứng viên | orig | para | cross |
+|---|---|---|---|
+| dense top-5 | 83% | 49% | 56% |
+| dense top-10 (tập reranker dùng) | 92% | 76% | 73% |
+| dense top-20 | 98% | 90% | 88% |
+| hybrid top-10 | 100% | 73% | 12% |
+| dense top-5 + bm25 top-5 | 100% | 54% | 56% |
+
+Nhận xét:
+- **Kho lớn làm dense suy giảm đáng kể:** hit@3 của dense giảm từ 95% (orig), 90% (para), 85% (cross) ở kho 44 đoạn (mục 7.6) xuống 69%, 41% và 42% ở kho 271 đoạn. Tài liệu gây nhiễu cùng miền, cùng loại thông tin nên các đoạn gần nghĩa chen lên trên. Hai điều kiện khác nhau (kho sạch so với kho có nhiễu cố ý), nên đây là so sánh độ khó chứ không chỉ riêng kích thước kho.
+- **BM25 mạnh với câu bám từ ngữ tài liệu** (hit@3 97% ở orig, hơn cả dense 69% và hybrid 92%) nhưng sụp ở `para` (27%) và `cross` (0%). Hybrid hơn dense ở orig và xấp xỉ ở para, nhưng gần như mất khả năng xuyên ngôn ngữ (3%). Với kho lớn, dense thuần không còn là lựa chọn tốt nhất cho câu hỏi cùng ngôn ngữ bám sát từ ngữ; đây là điều chỉnh so với kết luận ở 7.6 (kho nhỏ).
+- **Reranker bằng LLM là cải thiện lớn nhất cho câu hỏi khó:** hit@3 từ 41% lên 66% (para) và từ 42% lên 64% (cross); end-to-end tăng 23,7 điểm % ở para. hit@5 của rerank (92%, 71%, 69%) gần chạm trần của tập ứng viên dense top-10 (92%, 76%, 73%), nên điểm nghẽn tiếp theo là tập ứng viên chứ không phải bộ xếp lại. Đổi lại mỗi câu hỏi tốn thêm khoảng 3,5–4 s (10 lời gọi model nhỏ).
+- hit@1 vẫn thấp ở câu khó (46% para, 41% cross), đáp án nằm trong top-3 nhưng chưa luôn đứng đầu.
+
+Hạn chế:
+- Tài liệu gây nhiễu do nemotron sinh, có thể mâu thuẫn với tài liệu thật theo cách không thật sự gặp ở người học; "gold nằm trong top-k" chỉ đo đoạn có câu căn cứ, không đo việc đoạn nhiễu có đáp án khác nhưng hợp lý (khi đó câu trả lời end-to-end sai dù hit đúng).
+- Reranker và bộ sinh câu trả lời cùng là nemotron; chưa thử reranker chuyên dụng (cross-encoder) hay model lớn hơn, và chưa chạy rerank với 20 ứng viên (trần 98%, 90%, 88%) nên chưa biết tăng ứng viên cải thiện được bao nhiêu và tốn bao nhiêu thời gian.
+- Mẫu 59 câu, một lần chạy, một seed; câu `para` và `cross` do model sinh (đã lọc tay ở 7.8 nhưng mục này chưa loại các câu bị gắn cờ).
+- **Chưa tích hợp vào ứng dụng:** đây là thực nghiệm; pipeline thật của app vẫn dùng dense top-3, chưa có bước rerank. Thêm rerank vào `rag_service` cần quyết định riêng vì tốn thêm vài giây mỗi câu hỏi.
+
+**Rerank với 20 ứng viên (2026-12, cùng kho 271 đoạn, cùng 59 câu × 3 kiểu).** Chạy `LS_CANDIDATES=20` (kết quả `large_store_c20.jsonl`, so sánh `run_large_store.py compare`):
+
+| Ứng viên | Kiểu | hit@1 | hit@3 | hit@5 | Giây/câu | Đúng end-to-end |
+|---|---|---|---|---|---|---|
+| 10 | orig | 59% | 85% | 92% | 12,7* | 83% |
+| 10 | para | 46% | 66% | 71% | 4,1 | 64% |
+| 10 | cross | 41% | 64% | 69% | 3,5 | - |
+| 20 | orig | 61% | 90% | 97% | 8,9 | 88% (52/59) |
+| 20 | para | 46% | 73% | 81% | 9,7 | 66% (39/59) |
+| 20 | cross | 42% | 71% | 81% | 7,4 | - |
+
+(*thời gian orig ở 10 ứng viên có kèm lần nạp model lúc bắt đầu chạy; so sánh thời gian đúng hơn ở hai kiểu para và cross.)
+
+Δ đúng end-to-end (20 − 10) theo cặp: orig +5,1 điểm % [0,0, +11,9]; para +1,7 điểm % [−6,8, +10,2]; cả hai khoảng chứa 0 hoặc nằm sát 0, **chưa chứng minh được cải thiện đáng tin**. Truy hồi thì tăng ở hit@3 và hit@5 (para 66% → 73% và 71% → 81%; cross 64% → 71% và 69% → 81%; orig 85% → 90% và 92% → 97%), nhưng hit@1 gần như không đổi (46% para, 41–42% cross). Nghĩa là thêm ứng viên đưa thêm đoạn có đáp án vào top-5 chứ không đẩy nó lên đầu, và vì bộ sinh chỉ dùng top-3 nên lợi ích end-to-end rất nhỏ. Thời gian xấp xỉ gấp đôi (para 4,1 → 9,7 s, cross 3,5 → 7,4 s mỗi câu): **không đáng** với cấu hình này.
+
+Hạn chế: lần chạy 20 ứng viên gặp lỗi `std::bad_alloc` của Ollama 0.40.24 với nemotron ở một vài đoạn cụ thể (lặp lại được, cả khi bỏ ràng buộc JSON), lúc máy còn rất ít RAM trống (~0,7–1 GB trên 16 GB). Script lùi về gọi không ràng buộc rồi lấy số nguyên đầu tiên, và chấm 0 khi vẫn lỗi; đoạn cuối của lần chạy ghi nhận ít nhất 3 lần lùi và 1 lần chấm 0 (số đếm của các đoạn chạy trước bị mất do phải chạy lại sau lỗi), nên kết quả 20 ứng viên có thể bị thiệt nhẹ ở vài câu. Các hạn chế khác như ở mục 7.9 (mẫu 59 câu, một lần chạy, reranker cùng là nemotron).
+
+**Tích hợp vào ứng dụng (2026-12).** Rerank 10 ứng viên đã nằm trong đường chạy thật của RAG chat:
+- `rag_service.retrieve_relevant_chunks(..., rerank=True)` lấy `rag_rerank_candidates` = 10 đoạn gần nhất bằng pgvector, `llm_service.rerank_passages` (nemotron, thinking tắt, temperature 0, cùng prompt đã đo) chấm 0–10 từng đoạn, và trả `rag_rerank_top_k` = 3 đoạn điểm cao nhất (bằng điểm giữ thứ tự vector). Cấu hình ở `app/core/config.py` (`RAG_RERANK_ENABLED`, `RAG_RERANK_CANDIDATES`, `RAG_RERANK_TOP_K`).
+- `notebook_chat_service.send_message` chỉ bật rerank khi trả lời bằng model local (`provider` là ollama); chọn Gemini thì giữ top-5 theo vector như trước.
+- **Đổi hành vi so với trước:** chat gửi 3 đoạn (đã rerank) thay vì 5 đoạn theo vector, đúng cấu hình đã đo (top-3 sau rerank 10).
+- Khi rerank lỗi (Ollama tắt/timeout) thì lùi về thứ tự vector, không làm hỏng câu trả lời; đoạn nào Ollama trả lỗi 5xx (`bad_alloc` đã gặp ở 7.9) được chấm 0 thay vì hỏng cả lượt.
+- Kiểm thử: `tests/test_rerank.py` (thứ tự theo điểm, giữ thứ tự khi bằng điểm, chấm 0 khi lỗi 5xx, lỗi khi Ollama tắt, lùi về thứ tự vector, tắt bằng cấu hình). Chạy thật với Ollama: rerank 10 đoạn mất 4,3 s khi model đã nóng (lần đầu sau khi khởi động 48 s do nạp model), đúng đoạn chứa đáp án lên đầu ở thử nghiệm một câu.
+- **Chưa đo lại end-to-end qua API/web thật**: số liệu +23,7 điểm % là từ thực nghiệm offline (mục 7.9), chưa kiểm trên đường chạy của app với tài liệu người dùng tải lên; và chưa có cơ chế đo độ trễ chat thực tế sau khi thêm rerank.
+
+**Độ trễ chat có rerank, đo qua API thật (2026-12, `experiments/run_chat_latency.py`, `results/chat_latency.md`).** Hai server cùng mã và cùng DB trong container: cổng 8000 bật rerank (mặc định) và cổng 8001 tắt (`RAG_RERANK_ENABLED=false`, top-5 theo vector). Mỗi bên có một người dùng và một tài liệu .docx là sổ tay tiếng Việt 1360 từ (khoảng 12 đoạn, đủ hơn 10 ứng viên nên rerank chạy thật), gọi `POST /api/documents/{id}/chat` với `provider=ollama`, gồm cả nhúng câu hỏi bằng bge-m3, pgvector, và sinh bằng nemotron. 16 câu có đáp án và 4 câu ngoài tài liệu, hai cấu hình xen kẽ thứ tự, mỗi bên chạy một lượt khởi động không tính. Có kịch bản 3 người hỏi cùng lúc (3 vòng).
+
+| Kịch bản | Cấu hình | Số lượt | Giây TB | Trung vị | p90 | Lớn nhất | Đúng (có đáp án) | Số nguồn TB |
+|---|---|---|---|---|---|---|---|---|
+| tuần tự | vector (không rerank) | 20 | 0,6 | 0,5 | 1,0 | 1,1 | 16/16 | 5,0 |
+| tuần tự | rerank | 20 | 3,8 | 3,6 | 4,6 | 4,7 | 16/16 | 3,0 |
+| 3 người cùng lúc | vector | 9 | 1,1 | 1,1 | 1,4 | 1,4 | 7/7 | 5,0 |
+| 3 người cùng lúc | rerank | 9 | 9,2 | 9,4 | 10,5 | 10,5 | 7/7 | 3,0 |
+
+Chênh lệch theo cặp (rerank − vector), tuần tự, n = 20 câu hỏi: +3,3 s, khoảng tin cậy bootstrap 95% [+3,1, +3,4]. Rerank làm một câu hỏi chậm hơn khoảng 6 lần (0,6 → 3,8 s), khớp ước lượng offline ~3,5–4 s. Khi 3 người hỏi cùng lúc, độ trễ mỗi người lên 9,2 s (so với 1,1 s) vì 30 lời gọi chấm điểm của ba yêu cầu xếp hàng trên một GPU (mỗi yêu cầu vẫn chạy 10 lời gọi tuần tự); `OLLAMA_NUM_PARALLEL=4` không giúp được nhiều ở đây.
+
+Hạn chế:
+- Tài liệu này đơn giản (mỗi mục một sự kiện, câu hỏi bám từ ngữ) nên độ đúng đã chạm trần 100% ở cả hai cấu hình; đo này **chỉ cho biết chi phí độ trễ, không cho thấy lợi ích chất lượng của rerank** (lợi ích +23,7 điểm % chỉ có ở thực nghiệm offline trên kho lớn và câu hỏi diễn đạt lại).
+- Một tài liệu, một người dùng mỗi bên, 20 câu hỏi; ba vòng đồng thời chỉ có 9 lượt mỗi cấu hình. Độ trễ ở kho lớn hơn có thể khác (rerank luôn chấm đúng 10 đoạn nên chi phí rerank gần cố định theo số ứng viên, còn truy hồi vector tăng chậm).
+- Hai server dùng chung GPU và được đo xen kẽ, nhưng mỗi lượt vẫn có thể bị ảnh hưởng bởi trạng thái model (nạp lại bge-m3 và nemotron xen nhau).
+- Phép đo để lại 2 tài khoản `lat_*@example.com` và 2 tài liệu trong DB dev; đã xóa sau đó.
+
+**Quyết định:** vì chậm thêm 3,3 s (1 người) và 8 s (3 người cùng lúc) mà chưa đo được lợi ích trên tài liệu thật của người dùng, `RAG_RERANK_ENABLED` mặc định **tắt** (`false`); chat dùng top-5 vector như trước. Bật lại bằng `RAG_RERANK_ENABLED=true` khi kho tài liệu lớn hoặc câu hỏi hay diễn đạt lại.

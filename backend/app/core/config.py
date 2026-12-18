@@ -110,22 +110,32 @@ class Settings(BaseSettings):
 	ollama_judge_model_name: str = Field(
 		default="llama3.1:8b", validation_alias=AliasChoices("OLLAMA_JUDGE_MODEL_NAME")
 	)
-	# Chấm bài Writing (grade_open_essay): qwen3:4b-instruct-2507 xếp hạng tốt nhất trong 4 model thử trên 12 bài AI tự soạn
-	# (Spearman 0,97), nhưng chỉ 0,37 trên 40 bài thật BEA-2019 (docs/thuc_nghiem_bo_sung.md mục 2 và 3): chưa đủ
-	# bằng chứng để coi là model chấm tốt. Mặc định là bản tùy biến lumina-writing-qwen (cùng qwen3:4b, num_ctx 3072; tạo bằng
-	# `python modelfiles/create_models.py lumina-writing-qwen`): đo 36 lượt 14,1 s/bài so với 32,0 s của bản gốc, 0 so với 1 lượt quá
-	# hạn, Spearman 0,97 như nhau, nhưng CEFR đúng 53% so với 74% (docs/thuc_nghiem_bo_sung.md). Chưa tạo thì tự lùi về ollama_model_name.
+	# Chấm bài Writing (grade_open_essay): nemotron-3.5-bolt e2b ngang lumina-writing-qwen cũ về chất lượng trên 12 bài tự soạn
+	# (Spearman 0,97, tăng nghiêm ngặt 9/9, CEFR đúng 53%) nhưng nhanh gấp đôi (6,7 so với 14,1 s/bài); xem
+	# experiments/results/writing_eval.md. Chưa đo trên bài thật BEA-2019 (model cũ chỉ 0,37, docs/thuc_nghiem_bo_sung.md): chưa đủ
+	# bằng chứng để coi là model chấm tốt. Dùng model gốc, không tạo Modelfile riêng. Chưa pull thì tự lùi về ollama_model_name.
 	ollama_writing_model_name: str = Field(
-		default="lumina-writing-qwen", validation_alias=AliasChoices("OLLAMA_WRITING_MODEL_NAME")
+		default="nemotron-3.5-bolt:e2b-q4_K_M", validation_alias=AliasChoices("OLLAMA_WRITING_MODEL_NAME")
 	)
 	# Model tùy biến (Modelfile num_ctx 2048, nhanh hơn 20-30% trên GPU 6GB) cho sinh/giải đề TOEIC và viết truyện, tạo bằng
 	# `python modelfiles/create_models.py`. Chưa tạo thì tự lùi về ollama_judge_model_name / ollama_model_name.
 	ollama_toeic_model_name: str = Field(
 		default="lumina-toeic-llama", validation_alias=AliasChoices("OLLAMA_TOEIC_MODEL_NAME")
 	)
-	# Model nhanh cho các tác vụ SINH bài (truyện, bài đọc, câu hỏi, đề IELTS...): gemma3:4b nhỏ nên nằm gọn trên GPU 6GB.
+	# Cửa sổ ngữ cảnh gửi kèm MỌI lời gọi Ollama. Không đặt thì nemotron mặc định 65536 trong khi RAG đặt 4096: Ollama coi là hai cấu hình
+	# khác nhau và nạp lại model liên tục khi nhiều người dùng cùng lúc (đo bằng /api/ps: ctx đổi 4096 <-> 65536, RAG chậm 23-36 s).
+	ollama_num_ctx: int = Field(default=4096, validation_alias=AliasChoices("OLLAMA_NUM_CTX"))
+	# Tra từ (nghĩa VI + CEFR): nemotron-3.5-bolt e2b đo top1 95% so với 79% của qwen2.5:7b, nhanh hơn, nằm gọn GPU 6GB
+	# (experiments/results/small_model.md). Chưa pull thì tự lùi về ollama_model_name.
+	ollama_lookup_model_name: str = Field(
+		default="nemotron-3.5-bolt:e2b-q4_K_M", validation_alias=AliasChoices("OLLAMA_LOOKUP_MODEL_NAME")
+	)
+	# Model nhanh cho các tác vụ SINH bài (truyện, bài đọc, câu hỏi, đề IELTS...): nemotron-3.5-bolt e2b thay lumina-fast-gemma vì dùng chung
+	# model với tra từ/RAG/Writing (không phải đổi model giữa các lời gọi) và đo tốt hơn: câu hỏi nghe đồng thuận solver 98% so với 84%,
+	# nhanh hơn (20,9 so với 28,5 s); quiz thích ứng (bật suy luận) 100% đề hợp lệ so với 65%, 18,2 so với 22,1 s
+	# (experiments/results/item_quality_nemotron.md, small_model.md). Chưa pull thì tự lùi về ollama_model_name.
 	ollama_fast_model_name: str = Field(
-		default="lumina-fast-gemma", validation_alias=AliasChoices("OLLAMA_FAST_MODEL_NAME")
+		default="nemotron-3.5-bolt:e2b-q4_K_M", validation_alias=AliasChoices("OLLAMA_FAST_MODEL_NAME")
 	)
 	# Gọi thoại local (F22): llama3.1:8b làm theo luật "không bình luận tên riêng, chỉ hỏi lại" tốt hơn qwen2.5:7b (6 câu bịa:
 	# 3/6 trả lời sạch so với 1/6). `lumina-call` (llama + few-shot, create_models.py) đo kém hơn: hay đoán thêm chi tiết.
@@ -140,7 +150,7 @@ class Settings(BaseSettings):
 	# Model Ollama tùy biến (Modelfile: SYSTEM + tham số cố định) dành riêng cho RAG chat bám tài liệu —
 	# tạo bằng `python modelfiles/create_models.py`. Chưa tạo thì tự lùi về ollama_model_name.
 	ollama_rag_model_name: str = Field(
-		default="lumina-rag-qwen", validation_alias=AliasChoices("OLLAMA_RAG_MODEL_NAME")
+		default="nemotron-3.5-bolt:e2b-q4_K_M", validation_alias=AliasChoices("OLLAMA_RAG_MODEL_NAME")
 	)
 
 	# Embedding cho RAG: "ollama" (bge-m3 local, đa ngữ, 1024 chiều → cột embedding_local) hoặc

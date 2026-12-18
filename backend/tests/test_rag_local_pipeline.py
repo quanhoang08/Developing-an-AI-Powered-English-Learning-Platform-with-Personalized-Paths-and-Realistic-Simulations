@@ -21,6 +21,7 @@ def fake_settings(**overrides) -> SimpleNamespace:
         "ollama_rag_model_name": "lumina-rag-qwen",
         "ollama_model_name": "qwen2.5:7b-instruct-q4_K_M",
         "ollama_temperature": 0.7,
+        "ollama_num_ctx": 4096,
         "llm_provider": "ollama",
     }
     values.update(overrides)
@@ -37,7 +38,7 @@ class FakeClient:
         pass
 
     def chat(self, model: str, messages: list[dict], **kwargs: object) -> SimpleNamespace:
-        FakeClient.calls.append({"model": model, "prompt": messages[0]["content"]})
+        FakeClient.calls.append({"model": model, "prompt": messages[-1]["content"], "messages": messages})
         if model in FakeClient.missing_models:
             raise ollama.ResponseError(f"model '{model}' not found", 404)
         return SimpleNamespace(message=SimpleNamespace(content=f"  answer from {model}  "))
@@ -67,6 +68,9 @@ def test_rag_answer_uses_modelfile_model_with_numbered_excerpts() -> None:
     assert "[1] first chunk" in call["prompt"] and "[2] second chunk" in call["prompt"]
     assert "QUESTION: What is X?" in call["prompt"] and "user: hi" in call["prompt"]
     assert call["prompt"].rstrip().endswith("ANSWER LANGUAGE: English")
+    # Luật + few-shot đi qua API (model gốc dùng chung runner với tra từ/Writing): system đứng đầu, 4 ví dụ, rồi câu hỏi thật.
+    assert call["messages"][0]["role"] == "system" and "Use ONLY the numbered EXCERPTS" in call["messages"][0]["content"]
+    assert len(call["messages"]) == 1 + 2 * 4 + 1
 
 
 def test_language_detection_decides_answer_language() -> None:

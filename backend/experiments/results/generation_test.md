@@ -13,6 +13,9 @@ Pipeline RAG: sentence-o1/120 từ + bge-m3, top-3. Trong ngoặc là % và kho�
 | mistral-7b/base | 82/100 (82%, CI 73–88) | 7/100 | 32/40 (80%, CI 65–90) | 105/140 (75%, CI 67–81) | 0.558 | 27.4 | 2.2 |
 | mistral-7b/base+rules | 91/100 (91%, CI 84–95) | 2/100 | 21/40 (52%, CI 37–67) | 138/140 (99%, CI 95–100) | 0.706 | 20.8 | 2.3 |
 | mistral-7b/modelfile | 92/100 (92%, CI 85–96) | 2/100 | 21/40 (52%, CI 37–67) | 138/140 (99%, CI 95–100) | 0.711 | 20.7 | 2.2 |
+| nemotron-e2b/base | 93/100 (93%, CI 86–97) | 2/100 | 36/40 (90%, CI 77–96) | 107/140 (76%, CI 69–83) | 0.955 | 13.4 | 0.4 |
+| nemotron-e2b/base+rules | 97/100 (97%, CI 92–99) | 3/100 | 35/40 (88%, CI 74–95) | 138/140 (99%, CI 95–100) | 0.733 | 18.5 | 0.5 |
+| nemotron-e2b/modelfile | 97/100 (97%, CI 92–99) | 3/100 | 35/40 (88%, CI 74–95) | 137/140 (98%, CI 94–99) | 0.736 | 17.4 | 0.4 |
 
 ## So sánh cặp trên cùng câu hỏi (hiệu = A − B; khoảng tin cậy 95% bootstrap ghép cặp; nếu khoảng chứa 0 thì KHÔNG khác biệt có ý nghĩa)
 

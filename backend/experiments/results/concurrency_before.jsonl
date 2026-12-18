@@ -1,0 +1,21 @@
+{"scenario": "1 người: tra từ", "rep": 0, "wall": 13.7, "items": [{"kind": "lookup", "s": 13.7, "error": null}]}
+{"scenario": "1 người: tra từ", "rep": 1, "wall": 1.9, "items": [{"kind": "lookup", "s": 1.9, "error": null}]}
+{"scenario": "1 người: tra từ", "rep": 2, "wall": 1.6, "items": [{"kind": "lookup", "s": 1.6, "error": null}]}
+{"scenario": "1 người: chat RAG", "rep": 0, "wall": 14.6, "items": [{"kind": "rag", "s": 14.6, "error": null}]}
+{"scenario": "1 người: chat RAG", "rep": 1, "wall": 0.2, "items": [{"kind": "rag", "s": 0.2, "error": null}]}
+{"scenario": "1 người: chat RAG", "rep": 2, "wall": 0.2, "items": [{"kind": "rag", "s": 0.2, "error": null}]}
+{"scenario": "1 người: chấm Writing", "rep": 0, "wall": 20.8, "items": [{"kind": "writing", "s": 20.8, "error": null}]}
+{"scenario": "1 người: chấm Writing", "rep": 1, "wall": 4.9, "items": [{"kind": "writing", "s": 4.9, "error": null}]}
+{"scenario": "1 người: chấm Writing", "rep": 2, "wall": 4.9, "items": [{"kind": "writing", "s": 4.9, "error": null}]}
+{"scenario": "3 người cùng tra từ", "rep": 0, "wall": 3.0, "items": [{"kind": "lookup", "s": 2.9, "error": null}, {"kind": "lookup", "s": 2.8, "error": null}, {"kind": "lookup", "s": 3.0, "error": null}]}
+{"scenario": "3 người cùng tra từ", "rep": 1, "wall": 4.2, "items": [{"kind": "lookup", "s": 4.0, "error": null}, {"kind": "lookup", "s": 3.9, "error": null}, {"kind": "lookup", "s": 4.2, "error": null}]}
+{"scenario": "3 người cùng tra từ", "rep": 2, "wall": 3.0, "items": [{"kind": "lookup", "s": 3.0, "error": null}, {"kind": "lookup", "s": 2.6, "error": null}, {"kind": "lookup", "s": 2.8, "error": null}]}
+{"scenario": "3 người cùng chấm Writing", "rep": 0, "wall": 18.8, "items": [{"kind": "writing", "s": 18.2, "error": null}, {"kind": "writing", "s": 18.8, "error": null}, {"kind": "writing", "s": 17.6, "error": null}]}
+{"scenario": "3 người cùng chấm Writing", "rep": 1, "wall": 17.5, "items": [{"kind": "writing", "s": 17.5, "error": null}, {"kind": "writing", "s": 17.3, "error": null}, {"kind": "writing", "s": 16.6, "error": null}]}
+{"scenario": "3 người cùng chấm Writing", "rep": 2, "wall": 15.8, "items": [{"kind": "writing", "s": 14.9, "error": null}, {"kind": "writing", "s": 15.8, "error": null}, {"kind": "writing", "s": 13.8, "error": null}]}
+{"scenario": "3 người hỗn hợp (tra từ + RAG + Writing)", "rep": 0, "wall": 31.5, "items": [{"kind": "lookup", "s": 27.5, "error": null}, {"kind": "rag", "s": 13.3, "error": null}, {"kind": "writing", "s": 31.5, "error": null}]}
+{"scenario": "3 người hỗn hợp (tra từ + RAG + Writing)", "rep": 1, "wall": 29.8, "items": [{"kind": "lookup", "s": 26.1, "error": null}, {"kind": "rag", "s": 12.2, "error": null}, {"kind": "writing", "s": 29.8, "error": null}]}
+{"scenario": "3 người hỗn hợp (tra từ + RAG + Writing)", "rep": 2, "wall": 18.8, "items": [{"kind": "lookup", "s": 2.3, "error": null}, {"kind": "rag", "s": 18.8, "error": null}, {"kind": "writing", "s": 6.5, "error": null}]}
+{"scenario": "3 người hỗn hợp + 1 người sinh quiz (gemma)", "rep": 0, "wall": 79.3, "items": [{"kind": "lookup", "s": 53.0, "error": null}, {"kind": "rag", "s": 65.9, "error": null}, {"kind": "writing", "s": 18.2, "error": null}, {"kind": "quiz", "s": 79.3, "error": null}]}
+{"scenario": "3 người hỗn hợp + 1 người sinh quiz (gemma)", "rep": 1, "wall": 57.5, "items": [{"kind": "lookup", "s": 14.2, "error": null}, {"kind": "rag", "s": 33.7, "error": null}, {"kind": "writing", "s": 18.6, "error": null}, {"kind": "quiz", "s": 57.5, "error": null}]}
+{"scenario": "3 người hỗn hợp + 1 người sinh quiz (gemma)", "rep": 2, "wall": 55.4, "items": [{"kind": "lookup", "s": 14.4, "error": null}, {"kind": "rag", "s": 31.6, "error": null}, {"kind": "writing", "s": 19.4, "error": null}, {"kind": "quiz", "s": 55.4, "error": null}]}

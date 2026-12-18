@@ -159,6 +159,9 @@ def _write(path: Path, rows: list[dict]) -> None:
 
 async def run_model(model: str, tasks: set[str], repeats_lookup: int, repeats_quiz: int) -> None:
 	get_settings().ollama_model_name = model
+	# Quiz thích ứng giờ đi qua model nhanh riêng; ép về model đang đo, nếu không điểm quiz là của lumina-fast-gemma.
+	get_settings().ollama_fast_model_name = model
+	get_settings().ollama_lookup_model_name = model  # tra từ có model riêng
 	_unload_all()
 	print(f"\n=== {model}: warm-up", flush=True)
 	schema = {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]}

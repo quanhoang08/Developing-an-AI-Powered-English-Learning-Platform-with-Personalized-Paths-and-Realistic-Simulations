@@ -35,6 +35,9 @@ VARIANTS = [  # (nhãn, model Ollama, kiểu prompt)
 	("mistral-7b/base", "mistral:7b", "plain"),
 	("mistral-7b/base+rules", "mistral:7b", "rules"),
 	("mistral-7b/modelfile", "lumina-rag-mistral", "modelfile"),
+	("nemotron-e2b/base", "nemotron-3.5-bolt:e2b-q4_K_M", "plain"),
+	("nemotron-e2b/base+rules", "nemotron-3.5-bolt:e2b-q4_K_M", "rules"),
+	("nemotron-e2b/modelfile", "lumina-rag-nemotron", "modelfile"),
 ]
 # (thư mục tài liệu, file câu hỏi, hậu tố file kết quả)
 SETS = {
@@ -165,7 +168,7 @@ def generate(client: ollama.Client, model: str, style: str, chunks: list[str], q
 		messages = [{"role": "user", "content": user_prompt(chunks, question)}]
 		options = {"seed": 42}  # còn lại lấy từ PARAMETER trong Modelfile
 	started = time.time()
-	response = client.chat(model=model, messages=messages, options=options)
+	response = client.chat(model=model, messages=messages, options=options, think=False)  # nemotron mặc định suy luận, tốn hết num_predict
 	elapsed = time.time() - started
 	tokens = response.eval_count or 0
 	eval_seconds = (response.eval_duration or 0) / 1e9
@@ -188,7 +191,11 @@ def run(set_name: str) -> None:
 			record = json.loads(line)
 			done.add((record["variant"], record["id"]))
 	client = ollama.Client(timeout=300)
+	installed = {m.model for m in client.list().models}
 	for label, model, style in VARIANTS:
+		if model not in installed and f"{model}:latest" not in installed:  # vd mistral đã xóa: giữ kết quả cũ, không chạy lại
+			print(f"bỏ qua {label}: chưa cài {model}", flush=True)
+			continue
 		for question in questions:
 			if (label, question["id"]) in done:
 				continue

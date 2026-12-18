@@ -19,6 +19,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.core.config import get_settings
 from app.utils.language import language_name
+from app.utils.rag_rules import FEW_SHOT as RAG_FEW_SHOT, PARAMETERS as RAG_PARAMETERS, SYSTEM_PROMPT as RAG_SYSTEM_PROMPT
 
 logger = logging.getLogger(__name__)
 # App chưa cấu hình logging (INFO bị nuốt). Bật riêng logger này để thấy dòng "ollama <model> total=... load=..." trong `docker logs`,
@@ -320,17 +321,17 @@ def _fast_model() -> str:
 	return get_settings().ollama_fast_model_name
 
 
-def _fast_json(prompt: str, schema: dict, temperature: float | None = None) -> dict:
-	"""Sinh nội dung bài học bằng model nhanh (gemma3:4b tuỳ biến): đo trên 7 tác vụ sinh bài tổng 66s so với 121s của qwen2.5:7b,
+def _fast_json(prompt: str, schema: dict, temperature: float | None = None, think: bool = False) -> dict:
+	"""Sinh nội dung bài học bằng model nhanh (nemotron e2b; trước là gemma3:4b tuỳ biến): đo trên 7 tác vụ sinh bài tổng 66s so với 121s của qwen2.5:7b,
 	mỗi tác vụ <= 15.5s. Chỉ dùng cho tác vụ SINH; chấm điểm/đánh giá giữ model mạnh hơn (judge_*, grade_*, check_grammar)."""
 	try:
-		return _generate_json(prompt, schema, None, temperature, _fast_model())
+		return _generate_json(prompt, schema, None, temperature, _fast_model(), think)
 	except AIServiceError as error:
 		# Đo: ở temperature thấp (0.1) gemma đôi khi lặp token ("token repeat limit") hoặc cụt JSON, và vì gần như tất định nên thử lại
 		# y hệt sẽ hỏng y hệt (TFNG 2/6 lần). Thử lại MỘT lần với temperature cao hơn; lỗi khác (Ollama tắt, timeout) thì báo ngay.
 		if error.code not in ("ai_bad_output", "ai_unavailable"):
 			raise
-		return _generate_json(prompt, schema, None, min(1.0, (temperature if temperature is not None else 0.7) + 0.4), _fast_model())
+		return _generate_json(prompt, schema, None, min(1.0, (temperature if temperature is not None else 0.7) + 0.4), _fast_model(), think)
 
 
 _MARKDOWN_EMPHASIS = re.compile(r"(\*{1,3}|_{2})([^*_\n]+)\1")
@@ -478,13 +479,14 @@ def _call_ollama_json(
 	model: str | None = None,
 	timeout: float | None = None,
 	max_tokens: int | None = None,
+	think: bool = False,
 ) -> dict:
 	# Structured output qua Ollama: format=schema ep model tra dung JSON schema, dung
 	# chung 1 bo schema (_GRAMMAR_CHECK_SCHEMA, _RUBRIC_GRADING_SCHEMA...) voi nhanh Gemini.
 	settings = get_settings()
 	try:
 		client = ollama.Client(host=settings.ollama_base_url, timeout=timeout or _OLLAMA_TIMEOUT_SECONDS)
-		options = {"temperature": settings.ollama_temperature if temperature is None else temperature}
+		options = {"temperature": settings.ollama_temperature if temperature is None else temperature, "num_ctx": settings.ollama_num_ctx}
 		if max_tokens:
 			options["num_predict"] = max_tokens  # chặn model sinh lan man đến hết timeout
 		response = client.chat(
@@ -492,6 +494,7 @@ def _call_ollama_json(
 			messages=[{"role": "user", "content": prompt}],
 			format=schema,
 			keep_alive=_OLLAMA_KEEP_ALIVE,
+			think=None if think else False,  # nemotron mặc định "suy luận", tốn ~30x token: tắt mặc định, chỉ bật cho quiz; model khác bỏ qua
 			options=options,
 		)
 		_log_timing(model or settings.ollama_model_name, response)
@@ -512,7 +515,8 @@ def _call_ollama_text(prompt: str, model: str | None = None) -> str:
 				model=name,
 				messages=[{"role": "user", "content": prompt}],
 				keep_alive=_OLLAMA_KEEP_ALIVE,
-				options={"temperature": settings.ollama_temperature},
+				think=False,
+				options={"temperature": settings.ollama_temperature, "num_ctx": settings.ollama_num_ctx},
 			)
 			_log_timing(name, response)
 			return response.message.content.strip()
@@ -523,7 +527,7 @@ def _call_ollama_text(prompt: str, model: str | None = None) -> str:
 
 
 def _generate_json(
-	prompt: str, schema: dict, provider: str | None = None, temperature: float | None = None, model: str | None = None
+	prompt: str, schema: dict, provider: str | None = None, temperature: float | None = None, model: str | None = None, think: bool = False
 ) -> dict:
 	# Goi LLM dong bo de caller phai boc run_in_threadpool. provider=None -> doc
 	# settings.llm_provider (mac dinh cho writing/reading); truyen "gemini"/"ollama" tuong
@@ -534,7 +538,7 @@ def _generate_json(
 		candidates = list(dict.fromkeys([model, None]))
 		for index, name in enumerate(candidates):
 			try:
-				return _call_ollama_json(prompt, schema, temperature, name)
+				return _call_ollama_json(prompt, schema, temperature, name, think=think)
 			except AIServiceError as error:
 				if error.code != "ollama_model_missing" or index == len(candidates) - 1:
 					raise
@@ -678,6 +682,17 @@ Answer concisely and directly. {style}"""
 	return await run_in_threadpool(_generate_text, prompt, provider)
 
 
+def _rag_messages(prompt: str) -> list[dict[str, str]]:
+	"""SYSTEM + few-shot gửi qua API (đo base+rules = Modelfile: 97%/88%/99% trên bộ test, experiments/results/generation_test.md).
+	Cùng model gốc với tra từ và Writing nên Ollama không phải giữ thêm một runner riêng cho RAG."""
+	messages = [{"role": "system", "content": RAG_SYSTEM_PROMPT}]
+	for excerpt, shot_question, answer in RAG_FEW_SHOT:
+		messages.append({"role": "user", "content": f"EXCERPTS:\n{excerpt}\n\nQUESTION: {shot_question}\nANSWER LANGUAGE: {language_name(shot_question)}"})
+		messages.append({"role": "assistant", "content": answer})
+	messages.append({"role": "user", "content": prompt})
+	return messages
+
+
 def _answer_with_rag_model(
 	context_chunks: list[str], question: str, history: list[dict[str, str]], style: str = ""
 ) -> str:
@@ -696,7 +711,7 @@ def _answer_with_rag_model(
 	try:
 		client = ollama.Client(host=settings.ollama_base_url)
 		response = client.chat(
-			model=settings.ollama_rag_model_name, messages=[{"role": "user", "content": prompt}]
+			model=settings.ollama_rag_model_name, messages=_rag_messages(prompt), options=RAG_PARAMETERS, think=False
 		)
 		return response.message.content.strip()
 	except ollama.ResponseError as error:
@@ -1276,7 +1291,7 @@ Rules:
 
 WORD: {term}
 CONTEXT SENTENCE: {context_sentence[:300]}"""
-	return await run_in_threadpool(_call_ollama_json, prompt, _WORD_LOOKUP_SCHEMA)
+	return await run_in_threadpool(_generate_json, prompt, _WORD_LOOKUP_SCHEMA, "ollama", None, get_settings().ollama_lookup_model_name)
 
 
 _SENSE_TRANSLATE_SCHEMA = {
@@ -1327,7 +1342,7 @@ WORD: {term}
 DEFINITIONS:
 {numbered}
 CONTEXT SENTENCE: {context_sentence[:300]}"""
-	return await run_in_threadpool(_call_ollama_json, prompt, _SENSE_TRANSLATE_SCHEMA)
+	return await run_in_threadpool(_generate_json, prompt, _SENSE_TRANSLATE_SCHEMA, "ollama", None, get_settings().ollama_lookup_model_name)
 
 
 _ADAPTIVE_QUIZ_SCHEMA = {
@@ -1375,7 +1390,7 @@ learner's sentence. The explanation is one short sentence on why the answer is c
 LEARNER MISTAKES:
 {numbered}"""
 	# Sinh dư 1 câu rồi kiểm chứng đáp án (xem _verified_mcq); source_index sai (ngoài danh sách lỗi) bị loại trước.
-	result = await run_in_threadpool(_fast_json, prompt, _exact_questions(_ADAPTIVE_QUIZ_SCHEMA, num_questions + 1))
+	result = await run_in_threadpool(_fast_json, prompt, _exact_questions(_ADAPTIVE_QUIZ_SCHEMA, num_questions + 1), think=True)  # đo: bật suy luận 100% đề hợp lệ/đáp án khớp 77%, tắt 65%/57%
 	questions = [q for q in result["questions"] if isinstance(q.get("source_index"), int) and 0 <= q["source_index"] < len(sources)]
 	return await _verified_mcq(questions, "", "question_text", "correct_option_index", num_questions)
 

@@ -337,9 +337,9 @@ def _fast_json(prompt: str, schema: dict, temperature: float | None = None, thin
 _MARKDOWN_EMPHASIS = re.compile(r"(\*{1,3}|_{2})([^*_\n]+)\1")
 
 
-def _fast_text(prompt: str) -> str:
+def _fast_text(prompt: str, think: bool = False) -> str:
 	# gemma hay in đậm từ khoá bằng **...** dù prompt bảo chỉ trả văn bản thuần; UI hiện nguyên dấu sao nên gỡ ở đây.
-	return _MARKDOWN_EMPHASIS.sub(r"\2", _generate_text(prompt, None, _fast_model())).strip()
+	return _MARKDOWN_EMPHASIS.sub(r"\2", _generate_text(prompt, None, _fast_model(), think)).strip()
 
 
 def _shuffle_key(question: dict, index_key: str) -> dict:
@@ -504,7 +504,7 @@ def _call_ollama_json(
 		raise _ollama_error(error) from error
 
 
-def _call_ollama_text(prompt: str, model: str | None = None) -> str:
+def _call_ollama_text(prompt: str, model: str | None = None, think: bool = False) -> str:
 	"""model: model tùy biến riêng của tác vụ (vd ollama_fast_model_name); chưa tạo thì lùi về ollama_model_name."""
 	settings = get_settings()
 	candidates = list(dict.fromkeys([model, settings.ollama_model_name])) if model else [settings.ollama_model_name]
@@ -515,7 +515,7 @@ def _call_ollama_text(prompt: str, model: str | None = None) -> str:
 				model=name,
 				messages=[{"role": "user", "content": prompt}],
 				keep_alive=_OLLAMA_KEEP_ALIVE,
-				think=False,
+				think=None if think else False,
 				options={"temperature": settings.ollama_temperature, "num_ctx": settings.ollama_num_ctx},
 			)
 			_log_timing(name, response)
@@ -557,13 +557,13 @@ def _generate_json(
 	return json.loads(response.text)
 
 
-def _generate_text(prompt: str, provider: str | None = None, ollama_model: str | None = None) -> str:
+def _generate_text(prompt: str, provider: str | None = None, ollama_model: str | None = None, think: bool = False) -> str:
 	# Ban khong-JSON cua _generate_json, dung cho answer_grounded_question (chat) va
 	# generate_extended_topic_prompt (chi can tra ve 1 cau text, khong can schema).
 	settings = get_settings()
 	provider = provider or settings.llm_provider
 	if provider == "ollama":
-		return _call_ollama_text(prompt, ollama_model)
+		return _call_ollama_text(prompt, ollama_model, think)
 	genai.configure(api_key=settings.google_api_key)
 	model = genai.GenerativeModel(settings.gemini_model_name)
 	response = _call_gemini(
@@ -680,6 +680,41 @@ STUDENT QUESTION: {question}
 Answer concisely and directly. {style}"""
 
 	return await run_in_threadpool(_generate_text, prompt, provider)
+
+
+_RERANK_SCHEMA = {"type": "object", "properties": {"score": {"type": "integer"}}, "required": ["score"]}
+
+
+def _rerank_scores(query: str, passages: list[str]) -> list[int]:
+	"""Điểm 0-10 cho từng đoạn: có nêu đáp án cụ thể cho câu hỏi không (cùng prompt đã đo ở experiments/run_large_store.py)."""
+	settings = get_settings()
+	client = ollama.Client(host=settings.ollama_base_url, timeout=_OLLAMA_TIMEOUT_SECONDS)
+	scores = []
+	for passage in passages:
+		prompt = (
+			f"Question: {query}\n\nPassage: {passage}\n\nRate from 0 to 10 how likely the passage contains the specific answer to the question "
+			"(10 = it states the answer explicitly, 0 = unrelated). Reply with JSON."
+		)
+		try:
+			reply = client.chat(
+				model=settings.ollama_rag_model_name, messages=[{"role": "user", "content": prompt}], format=_RERANK_SCHEMA,
+				keep_alive=_OLLAMA_KEEP_ALIVE, think=False, options={"temperature": 0, "num_ctx": settings.ollama_num_ctx},
+			)
+			scores.append(max(0, min(10, int(json.loads(reply.message.content)["score"]))))
+		except ollama.ResponseError as error:
+			if getattr(error, "status_code", 0) >= 500:
+				scores.append(0)  # đo: Ollama 0.40.24 + nemotron đôi khi std::bad_alloc ở vài đoạn cụ thể; coi đoạn đó không liên quan thay vì hỏng cả câu trả lời
+			else:
+				raise _ollama_error(error) from error
+		except (ConnectionError, httpx.HTTPError, json.JSONDecodeError, KeyError, TypeError, ValueError) as error:
+			raise _ollama_error(error) from error
+	return scores
+
+
+async def rerank_passages(query: str, passages: list[str]) -> list[int]:
+	"""Chỉ số các đoạn xếp theo điểm giảm dần; bằng điểm thì giữ thứ tự gốc (thứ tự truy hồi vector)."""
+	scores = await run_in_threadpool(_rerank_scores, query, passages)
+	return sorted(range(len(passages)), key=lambda index: (-scores[index], index))
 
 
 def _rag_messages(prompt: str) -> list[dict[str, str]]:
@@ -813,8 +848,8 @@ statements at CEFR level {level.upper()}. Rules:
 
 PASSAGE:
 \"\"\"{passage_content}\"\"\""""
-	# temp thấp để phân biệt False/Not Given ổn định (xem judge_vocab_sentence).
-	result = await run_in_threadpool(_fast_json, prompt, _exact_questions(_TFNG_QUESTIONS_SCHEMA, num_questions), 0.1)
+	# temp thấp để phân biệt False/Not Given ổn định (xem judge_vocab_sentence). think=True: đo cơ cấu đáp án đúng yêu cầu 38% -> 88% (8 lượt mỗi chế độ, nemotron).
+	result = await run_in_threadpool(_fast_json, prompt, _exact_questions(_TFNG_QUESTIONS_SCHEMA, num_questions), 0.1, think=True)
 	return result["questions"]
 
 
@@ -1367,6 +1402,10 @@ _ADAPTIVE_QUIZ_SCHEMA = {
 }
 
 
+# Số câu sinh dư trước bước lọc/kiểm chứng. Đo xen kẽ 6 lần x 6 hồ sơ (experiments/run_personalization.py ab): dư 2 không thêm câu (TB 4,75 so với 4,83) mà chậm thêm ~2,9 s/đề, nên giữ 1.
+_ADAPTIVE_EXTRA = 1
+
+
 async def generate_adaptive_quiz(sources: list[dict], num_questions: int) -> list[dict]:
 	"""Sinh câu hỏi trắc nghiệm luyện đúng các lỗi user từng mắc (Adaptive Learning Engine).
 
@@ -1380,8 +1419,8 @@ async def generate_adaptive_quiz(sources: list[dict], num_questions: int) -> lis
 		lines.append(f"[{index}] type={source['error_type']}" + (f" ({info})" if info else ""))
 	numbered = "\n".join(lines)
 	prompt = f"""You are an English tutor. A learner made the mistakes listed below.
-Write {num_questions + 1} multiple-choice practice questions, each targeting ONE listed mistake
-(set source_index to its [number]). You MUST return exactly {num_questions + 1} questions: when there are
+Write {num_questions + _ADAPTIVE_EXTRA} multiple-choice practice questions, each targeting ONE listed mistake
+(set source_index to its [number]). You MUST return exactly {num_questions + _ADAPTIVE_EXTRA} questions: when there are
 fewer mistakes than questions, target the same mistake several times with different example sentences.
 Each question has exactly 4 options and exactly one
 correct answer (correct_option_index is 0-based). Use fresh example sentences, do not copy the
@@ -1389,10 +1428,22 @@ learner's sentence. The explanation is one short sentence on why the answer is c
 
 LEARNER MISTAKES:
 {numbered}"""
-	# Sinh dư 1 câu rồi kiểm chứng đáp án (xem _verified_mcq); source_index sai (ngoài danh sách lỗi) bị loại trước.
-	result = await run_in_threadpool(_fast_json, prompt, _exact_questions(_ADAPTIVE_QUIZ_SCHEMA, num_questions + 1), think=True)  # đo: bật suy luận 100% đề hợp lệ/đáp án khớp 77%, tắt 65%/57%
+	# Sinh dư _ADAPTIVE_EXTRA câu rồi kiểm chứng đáp án (xem _verified_mcq); source_index sai (ngoài danh sách lỗi) bị loại trước.
+	result = await run_in_threadpool(_fast_json, prompt, _exact_questions(_ADAPTIVE_QUIZ_SCHEMA, num_questions + _ADAPTIVE_EXTRA), think=True)  # đo: bật suy luận 100% đề hợp lệ/đáp án khớp 77%, tắt 65%/57%
 	questions = [q for q in result["questions"] if isinstance(q.get("source_index"), int) and 0 <= q["source_index"] < len(sources)]
+	# Đo (experiments/run_personalization.py): 14/84 câu chép nguyên câu sai của người học làm đề dù prompt cấm; bỏ các câu đó.
+	questions = [q for q in questions if not _copies_learner_sentence(q.get("question_text", ""), sources)]
 	return await _verified_mcq(questions, "", "question_text", "correct_option_index", num_questions)
+
+
+def _copies_learner_sentence(question_text: str, sources: list[dict]) -> bool:
+	"""Đề bài có chứa nguyên văn câu sai (`original_text`) của người học không (không phân biệt hoa thường/dấu câu)?"""
+	squash = lambda text: " ".join(re.sub(r"[^a-z0-9' ]", " ", str(text).lower()).split())
+	stem = squash(question_text)
+	return any(
+		len(original) >= 8 and original in stem
+		for original in (squash((source.get("detail") or {}).get("original_text", "")) for source in sources)
+	)
 
 
 async def check_grammar(text: str) -> list[dict]:
@@ -1472,6 +1523,7 @@ _GUESS_CHALLENGE_SCHEMA = {
 }
 
 GUESS_BLANK = "_____"
+_GUESS_CHALLENGE_ATTEMPTS = 3
 
 
 async def generate_guess_challenge(term: str, definition: str | None) -> dict:
@@ -1485,18 +1537,23 @@ async def generate_guess_challenge(term: str, definition: str | None) -> dict:
 but replace that word (exactly once) with {GUESS_BLANK}. The context must make the missing
 word guessable. Then give exactly 3 distractors: plausible English words of the same part of
 speech that would NOT fit the sentence. Do not include "{term}" among the distractors."""
-	result = await run_in_threadpool(_fast_json, prompt, _GUESS_CHALLENGE_SCHEMA)
-	distractors = [
-		item.strip()
-		for item in dict.fromkeys(result["distractors"])
-		if item.strip() and item.strip().lower() != term.lower()
-	][:3]
-	# Model local hay viết chỗ trống 4 hoặc 7 gạch dưới thay vì đúng 5 (khoảng 1/3 lần) — chuẩn hóa
-	# mọi chuỗi >= 3 gạch dưới về GUESS_BLANK thay vì loại cả câu rồi bắt người dùng thử lại.
-	sentence = re.sub(r"_{3,}", GUESS_BLANK, result["challenge_sentence"])
-	if GUESS_BLANK not in sentence or len(distractors) < 3:
-		raise AIServiceError("guess_challenge_malformed", "ai_bad_output")
-	return {"challenge_sentence": sentence, "distractors": distractors}
+	for _ in range(_GUESS_CHALLENGE_ATTEMPTS):
+		result = await run_in_threadpool(_fast_json, prompt, _GUESS_CHALLENGE_SCHEMA)
+		distractors = [
+			item.strip()
+			for item in dict.fromkeys(result["distractors"])
+			if item.strip() and item.strip().lower() != term.lower()
+		][:3]
+		# Model local hay viết chỗ trống 4 hoặc 7 gạch dưới thay vì đúng 5 (khoảng 1/3 lần) — chuẩn hóa
+		# mọi chuỗi >= 3 gạch dưới về GUESS_BLANK thay vì loại cả câu rồi bắt người dùng thử lại. Cũng gỡ **...** bao quanh (nemotron).
+		sentence = re.sub(r"_{3,}", GUESS_BLANK, result["challenge_sentence"].replace("**", ""))
+		if GUESS_BLANK not in sentence:
+			# Đo: nemotron và gemma hay viết nguyên từ đích mà không thay bằng chỗ trống (6/8 và 2/8 lượt lỗi). Service tự thay lần xuất hiện
+			# đầu của từ đích (cho phép biến thể đuôi -s/-ed/-ing...). Nếu model viết nghĩa/đồng nghĩa thay từ đích thì không sửa được => thử lại.
+			sentence = re.sub(rf"\b{re.escape(term)}\w*", GUESS_BLANK, sentence, count=1, flags=re.IGNORECASE)
+		if sentence.count(GUESS_BLANK) == 1 and len(distractors) >= 3:
+			return {"challenge_sentence": sentence, "distractors": distractors}
+	raise AIServiceError("guess_challenge_malformed", "ai_bad_output")
 
 
 # Thứ tự thuộc tính có chủ đích: model local sinh theo thứ tự này nên phải sửa câu TRƯỚC rồi mới
@@ -1808,7 +1865,8 @@ async def generate_story(terms: list[str], theme: str | None, length: str) -> st
 	prompt = f"""Write a short story of about {words} words for an English learner. {theme_line}
 Use EVERY one of these words at least once, in natural context: {", ".join(terms)}.
 Return only the story text, no title and no commentary."""
-	return await run_in_threadpool(_fast_text, prompt)
+	# think=True: tắt suy luận thì nemotron viết 38-67 từ cho mục tiêu 80/150 (đúng độ dài 0/8), bật thì 6/8.
+	return await run_in_threadpool(_fast_text, prompt, True)
 
 
 _MOVIE_SENTENCES_SCHEMA = {

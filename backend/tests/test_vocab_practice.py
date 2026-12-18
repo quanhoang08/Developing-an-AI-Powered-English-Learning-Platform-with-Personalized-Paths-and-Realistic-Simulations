@@ -42,11 +42,16 @@ def test_guess_challenge_rejects_two_underscores_as_blank(monkeypatch) -> None:
         _challenge(monkeypatch, {"challenge_sentence": "He is very __ with money.", "distractors": ["a", "b", "c"]})
 
 
-def test_guess_challenge_rejects_sentence_without_blank(monkeypatch) -> None:
+def test_guess_challenge_blanks_the_term_when_model_forgot(monkeypatch) -> None:
+    result = _challenge(monkeypatch, {"challenge_sentence": "He is Frugal, even frugally.", "distractors": ["a", "b", "c"]})
+    assert result["challenge_sentence"] == f"He is {llm_service.GUESS_BLANK}, even frugally."
+
+
+def test_guess_challenge_rejects_sentence_without_blank_or_term(monkeypatch) -> None:
     with pytest.raises(llm_service.AIServiceError):
         _challenge(
             monkeypatch,
-            {"challenge_sentence": "He is frugal.", "distractors": ["a", "b", "c"]},
+            {"challenge_sentence": "He is careful.", "distractors": ["a", "b", "c"]},
         )
 
 

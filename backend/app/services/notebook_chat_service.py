@@ -4,6 +4,7 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.models.notebook import Document, DocumentChunk, NotebookChatMessage
 from app.services import llm_service, rag_service
 
@@ -80,7 +81,10 @@ async def send_message(
 	db.add(user_message)
 	await db.flush()
 
-	relevant_chunks = await rag_service.retrieve_relevant_chunks(db, document_id, message)
+	# Rerank bằng model local chỉ khi cũng trả lời bằng model local (người dùng chọn Gemini thì không tốn thêm thời gian GPU).
+	relevant_chunks = await rag_service.retrieve_relevant_chunks(
+		db, document_id, message, rerank=(provider or get_settings().llm_provider) == "ollama"
+	)
 	answer = await llm_service.answer_grounded_question(
 		[chunk.content for chunk in relevant_chunks], message, history_payload, provider=provider,
 		persona=persona,

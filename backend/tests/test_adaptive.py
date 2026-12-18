@@ -367,3 +367,18 @@ def test_quiz_generate_reports_llm_outage(adaptive_client: TestClient, monkeypat
     seed_errors(adaptive_client, user_id, ["grammar"])
     response = adaptive_client.post("/api/adaptive/quizzes/generate", headers=headers, json={})
     assert response.status_code == 503
+
+
+def test_adaptive_quiz_drops_questions_that_copy_the_learner_sentence(monkeypatch) -> None:
+    sources = [{"id": None, "error_type": "grammar", "detail": {"original_text": "She is a engineer."}}]
+    good = {"source_index": 0, "question_text": "He is ___ honest man.", "options": ["a", "an", "the", "-"], "correct_option_index": 1, "explanation": "x"}
+    copied = {**good, "question_text": "she is a  engineer"}  # khác hoa thường/khoảng trắng/dấu câu vẫn là chép nguyên câu sai
+
+    monkeypatch.setattr(llm_service, "_fast_json", lambda *a, **k: {"questions": [copied, good]})
+
+    async def keep_all(questions, *args):
+        return questions
+
+    monkeypatch.setattr(llm_service, "_verified_mcq", keep_all)
+    result = asyncio.run(llm_service.generate_adaptive_quiz(sources, 1))
+    assert [q["question_text"] for q in result] == ["He is ___ honest man."]

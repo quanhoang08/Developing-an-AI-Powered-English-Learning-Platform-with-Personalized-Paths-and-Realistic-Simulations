@@ -75,15 +75,33 @@ async def ingest_document(db: AsyncSession, document: Document) -> None:
 
 
 async def retrieve_relevant_chunks(
-	db: AsyncSession, document_id: uuid.UUID, query: str, top_k: int = 5
+	db: AsyncSession, document_id: uuid.UUID, query: str, top_k: int = 5, rerank: bool = False
 ) -> list[DocumentChunk]:
-	"""Tìm top_k chunk gần nghĩa nhất với query bằng cosine distance trên pgvector."""
+	"""Tìm top_k chunk gần nghĩa nhất với query bằng cosine distance trên pgvector.
+
+	rerank=True (và settings.rag_rerank_enabled): lấy rag_rerank_candidates đoạn gần nhất, nemotron chấm lại, trả rag_rerank_top_k đoạn
+	điểm cao nhất (bỏ qua top_k). Rerank lỗi (Ollama tắt/timeout) thì lùi về top_k theo vector, không làm hỏng cuộc trò chuyện.
+	"""
+	settings = get_settings()
+	if rerank and settings.rag_rerank_enabled:
+		candidates = await _nearest_chunks(db, document_id, query, settings.rag_rerank_candidates)
+		if len(candidates) > settings.rag_rerank_top_k:
+			try:
+				order = await llm_service.rerank_passages(query, [chunk.content for chunk in candidates])
+				return [candidates[index] for index in order[: settings.rag_rerank_top_k]]
+			except llm_service.AIServiceError:
+				logger.warning("Rerank failed for document %s, using vector order", document_id, exc_info=True)
+		return candidates[:top_k]
+	return await _nearest_chunks(db, document_id, query, top_k)
+
+
+async def _nearest_chunks(db: AsyncSession, document_id: uuid.UUID, query: str, limit: int) -> list[DocumentChunk]:
 	query_embedding = await llm_service.embed_text(query, is_query=True)
 	column = getattr(DocumentChunk, embedding_field())
 	result = await db.execute(
 		select(DocumentChunk)
 		.where(DocumentChunk.document_id == document_id, column.is_not(None))
 		.order_by(column.cosine_distance(query_embedding))
-		.limit(top_k)
+		.limit(limit)
 	)
 	return list(result.scalars().all())

@@ -153,6 +153,14 @@ class Settings(BaseSettings):
 		default="nemotron-3.5-bolt:e2b-q4_K_M", validation_alias=AliasChoices("OLLAMA_RAG_MODEL_NAME")
 	)
 
+	# Rerank sau truy hồi (experiments/results/large_store.md, mục 7.9): lấy `rag_rerank_candidates` đoạn gần nhất bằng pgvector, nemotron chấm 0-10 từng đoạn,
+	# giữ `rag_rerank_top_k` đoạn điểm cao. Đo trên kho 271 đoạn có nhiễu: đúng end-to-end +23,7 điểm % với câu hỏi diễn đạt lại, đổi lại thêm ~3,5-4 s/câu.
+	# 20 ứng viên chỉ thêm ~1-5 điểm % (khoảng tin cậy chứa 0) mà chậm gấp đôi nên giữ 10. Chỉ áp dụng khi trả lời bằng model local (ollama).
+	# Mặc định TẮT: đo qua API thật cho thấy chat chậm 0,6 → 3,8 s (1 người) và 1,1 → 9,2 s (3 người cùng lúc). Bật bằng RAG_RERANK_ENABLED=true.
+	rag_rerank_enabled: bool = Field(default=False, validation_alias=AliasChoices("RAG_RERANK_ENABLED"))
+	rag_rerank_candidates: int = Field(default=10, validation_alias=AliasChoices("RAG_RERANK_CANDIDATES"))
+	rag_rerank_top_k: int = Field(default=3, validation_alias=AliasChoices("RAG_RERANK_TOP_K"))
+
 	# Embedding cho RAG: "ollama" (bge-m3 local, đa ngữ, 1024 chiều → cột embedding_local) hoặc
 	# "gemini" (cloud, 768 chiều → cột embedding). Chọn theo thực nghiệm experiments/run_retrieval.py.
 	embedding_provider: str = Field(default="ollama", validation_alias=AliasChoices("EMBEDDING_PROVIDER"))

@@ -556,7 +556,7 @@ Hai số trước (tfng 75%, story 100%, mỗi số 8 lượt) dao động so v�
 - **TOEIC solver (`solve_toeic_items`)** chưa đo vì chưa có bộ đáp án chuẩn độc lập; tự nhất quán của model không đủ làm thước đo.
 - **Đo lại tải 3 người dùng cùng lúc với đối chứng cấu hình cũ** (mục 7.2): cần dựng lại cấu hình cũ (model chuyên biệt, `num_ctx` mặc định, thinking tắt) để so cùng điều kiện; chưa làm.
 - **Truy hồi ở kho lớn, reranker hoặc viết lại truy vấn (mục 7.6):** chưa thử; kho thử nghiệm chỉ 12 tài liệu.
-- **Câu adaptive còn thiếu so với yêu cầu** (TB 4,8/6, nguyên nhân chính là bước kiểm chứng đáp án loại câu): đã thử tăng sinh dư và không có tác dụng; chưa xử lý nguyên nhân gốc.
+- **Câu adaptive còn thiếu so với yêu cầu** (TB 4,8/6): đã tìm ra nguyên nhân (mục 7.10) nhưng cách sửa bằng prompt không giúp; vẫn thiếu.
 
 ### 7.9. Truy hồi trên kho lớn và reranker (`experiments/run_large_store.py`, `results/large_store.md`)
 
@@ -655,3 +655,159 @@ Hạn chế:
 - Phép đo để lại 2 tài khoản `lat_*@example.com` và 2 tài liệu trong DB dev; đã xóa sau đó.
 
 **Quyết định:** vì chậm thêm 3,3 s (1 người) và 8 s (3 người cùng lúc) mà chưa đo được lợi ích trên tài liệu thật của người dùng, `RAG_RERANK_ENABLED` mặc định **tắt** (`false`); chat dùng top-5 vector như trước. Bật lại bằng `RAG_RERANK_ENABLED=true` khi kho tài liệu lớn hoặc câu hỏi hay diễn đạt lại.
+
+### 7.10. Nguyên nhân đề adaptive thiếu câu (`experiments/run_adaptive_funnel.py`, `results/adaptive_funnel*.md`)
+
+Bọc các hàm của `llm_service` để đếm số câu còn lại sau từng bước của `generate_adaptive_quiz` (6 hồ sơ, yêu cầu 6 câu, sinh 7). Hai lần chạy độc lập (24 đề và 18 đề):
+
+| Bước | 24 đề | 18 đề |
+|---|---|---|
+| Model sinh ra | 7,00 | 7,00 |
+| Sau lọc chép câu sai | 6,33 | 6,22 |
+| Hợp lệ (4 lựa chọn khác nhau) | 4,83 | 5,22 |
+| Giải lại khớp đáp án sinh | 3,38 | 4,17 |
+| Trả về người học | 4,29 | 4,33 |
+| Đề đủ 6 câu | 2/24 | 6/18 |
+
+Nguyên nhân: mỗi đề mất khoảng 0,7 câu vì **chép nguyên câu sai** của người học (14 câu trong 18 đề, dù prompt cấm), khoảng 1,0–1,5 câu vì **lặp lại một lựa chọn** (`duplicate_options` chiếm 18/18 câu không hợp lệ; không có lý do nào khác như thiếu lựa chọn hay chỉ số sai), và khoảng 1,0–1,5 câu vì **giải lại không khớp**. Phần giải lại không khớp là bước kiểm chứng làm đúng việc: đọc các câu bị loại thấy nhiều câu đáp án sinh sai (ví dụ "I ___ that movie last week" khóa "have seen") hoặc nhiều đáp án chấp nhận được (fun/funny, bring/take, It's/Its). Vậy thiếu câu là do model nhỏ sinh câu hỏng, không phải lỗi pipeline; cả ba bước đều không có lỗi lập trình.
+
+Thử sửa duplicate bằng prompt (thêm "4 lựa chọn phải khác nhau, không lặp lại câu hỏi làm lựa chọn"), đo xen kẽ 24 cặp (`adaptive_funnel_ab.md`): số câu trả về **3,54 so với 4,00** (chênh −0,46, khoảng tin cậy bootstrap [−1,25, +0,38]), đề lặp lựa chọn 1,83 so với 1,62 câu, chậm +2,1 s. Không có tác dụng (nếu có thì là xấu đi, nhưng khoảng tin cậy chứa 0), **đã gỡ khỏi prompt**. Giữa các lần chạy, cùng cấu hình cho 4,0–4,3 câu/đề, tức dao động tự nhiên khoảng ±0,3.
+
+Hướng chưa thử: gọi bổ sung một lần sinh cho số câu còn thiếu (thêm khoảng 10–20 s khi thiếu, mà thiếu ở khoảng 70% đề), hoặc sinh từng câu riêng. Cả hai đổi thời gian lấy số câu; chưa làm vì chưa rõ người học cần đề đủ 6 câu hay đề nhanh hơn.
+### 7.11. Mô phỏng người học nhiều ngày trên pipeline thật (`experiments/run_learner_sim.py`, `results/learner_sim.md`)
+
+**Mục đích.** Các phép đo 7.7 và 7.8 chỉ xem từng đề riêng lẻ. Mục này chạy cả vòng của Adaptive Learning Engine nhiều ngày liền bằng **mã thật của app** trên **DB thật**: `generate_quiz` (xếp hạng lỗi theo `error_priority`, nemotron sinh đề, kiểm chứng đáp án), `submit_quiz_attempt` (chấm, tăng level lỗi làm đúng, ghi lỗi mới khi sai), và `error_priority` tính lại mỗi ngày sau khi "tuổi" lỗi tăng thêm 1 ngày. Chỉ phần **người học** là mô hình giả định.
+
+**Mô hình người học (giả định, không phải dữ liệu thật).** 6 khái niệm yếu = 6 lỗi của hồ sơ (cùng 6 hồ sơ của 7.7), độ thuần thục ban đầu `m ~ Beta(2,6)` (trung bình 0,25), tốc độ học `eta` lognormal quanh 0,2. Trả lời đúng câu nhắm khái niệm `c` với xác suất `0,25 + 0,75·m[c]` (đoán 25%); câu không nhắm khái niệm nào đúng 85%. Mỗi câu luyện có phản hồi: `m[c] += eta·(1 − m[c])`. Quên: mỗi ngày `m[c] *= exp(−1/S)`, `S = 4·(1 + 0,6·số lần đã luyện c)` ngày, nên luyện nhiều lần giúp nhớ lâu hơn. Đi học 75% số ngày (lịch cố định theo người học), 12 ngày, 6 câu mỗi buổi. 8% câu hỏng (đáp án sinh sai hoặc mơ hồ, theo 7.10) làm đoán 25% và không học được gì. Kiểm tra cuối: bài 6 câu cố định (mỗi khái niệm một câu), chấm ngay và chấm trễ 3 ngày.
+
+**Điểm lấy từ phép đo thật.** Tỉ lệ câu thực sự luyện đúng lỗi được gắn thẻ lấy từ nhãn tay ở 7.8: đề thích ứng 20/20 (dùng 0,9, bảo thủ), đề chung 4/20 (dùng 0,2). Hai số này là **đầu vào** của mô phỏng, nên chênh lệch thích ứng so với chung có một phần do chính chúng quyết định.
+
+**Thiết kế.** 6 hồ sơ × 2 seed = 12 người học; mỗi người đi qua 4 nhánh với cùng tham số, cùng lịch đi học và nhiễu: `none` (không luyện), `generic` (28 đề chung có sẵn của app cho người chưa có lỗi), `random` (đúng đường chạy của app nhưng chọn ngẫu nhiên trong các lỗi thay vì theo ưu tiên), `adaptive` (app đầy đủ). So sánh theo cặp, bootstrap 95%.
+
+| Nhánh | Số buổi TB | Lỗi sinh đề | Điểm kiểm tra ngay | Điểm kiểm tra trễ 3 ngày | Câu nhắm đúng khái niệm yếu | Khái niệm yếu đã luyện (/6) |
+|---|---|---|---|---|---|---|
+| none | 0 | 0 | 0,262 | 0,256 | - | 0,0 |
+| generic | 9,2 | 0 | 0,388 | 0,350 | 23% | 5,0 |
+| random | 9,2 | 0 | 0,597 | 0,546 | 87% | 5,7 |
+| adaptive | 9,2 | 0 | 0,558 | 0,516 | 85% | 5,7 |
+
+Chênh điểm kiểm tra trễ theo cặp (cùng người học): adaptive − none **+0,260** [+0,228, +0,290], hơn ở 12/12 người; adaptive − generic **+0,166** [+0,141, +0,191], hơn ở 12/12; random − generic +0,196 [+0,156, +0,239]; **adaptive − random −0,030 [−0,063, +0,002], adaptive hơn ở chỉ 4/12 người**.
+
+**Diễn giải.**
+- Toàn bộ 48 lượt chạy không có lần sinh đề nào lỗi, đề luôn có câu và app ghi nhận đúng lỗi mới, tăng level, tính lại hàng đợi qua 12 ngày. Pipeline chạy ổn định nhiều ngày liền, điều 7.7 chưa kiểm tra.
+- Đề sinh từ lỗi của người học (random, adaptive) cho điểm kiểm tra trễ cao hơn đề chung khoảng 0,17–0,20 điểm (thang 0–1) và phủ 5,7/6 khái niệm yếu so với 5,0. Mức chênh này **đến chủ yếu từ việc đề chung chỉ trúng lỗi của người học 20% (đầu vào mô phỏng)**; mô phỏng cho biết hệ quả của tỉ lệ đó trên nhiều ngày chứ không chứng minh tỉ lệ đó.
+- **Hàng đợi ưu tiên không có lợi thế so với chọn ngẫu nhiên** trong thiết lập này (−0,030, khoảng tin cậy chứa 0, adaptive kém hơn ở 8/12 người). Lý do: app chỉ đưa tối đa 8 lỗi vào prompt (`_MAX_SOURCE_ERRORS = 8`) mà mỗi hồ sơ chỉ có 6 lỗi (cộng ít lỗi mới sinh ra), nên hầu như mọi lỗi đều được chọn bất kể thứ tự. Hàng đợi chỉ có tác dụng khi người học có nhiều hơn 8 lỗi; chưa đo trường hợp đó.
+
+**Hạn chế.** (1) Người học là mô hình giả định với tham số do người làm đặt (đoán 25%, tốc độ học, đường cong quên), chưa hiệu chỉnh bằng dữ liệu thật; đổi tham số có thể đổi độ lớn kết quả. (2) Tỉ lệ nhắm đúng khái niệm lấy từ mẫu 20 câu mỗi nhánh của một người chấm không mù. (3) "Khái niệm" bị đơn giản hóa thành đúng 6 lỗi của hồ sơ, không có chuyển giao giữa các khái niệm. (4) 12 người học (6 hồ sơ × 2 seed), khoảng tin cậy phản ánh dao động giữa các người học mô phỏng, không phải giữa người thật. (5) Không thay được thử nghiệm với người học thật. Một lần chạy đầu bị hỏng vì Ollama tự cập nhật giữa chừng nên 21 lượt lỗi kết nối bị loại và chạy lại; số liệu trên chỉ gồm các lượt hợp lệ.
+
+### 7.12. Mô phỏng với người học có nhiều lỗi (18 lỗi > giới hạn 8 của app) (`SIM_PROFILES=big`, `results/learner_sim_big.md`)
+
+**Câu hỏi.** Ở 7.11 hàng đợi ưu tiên không hơn chọn ngẫu nhiên, và tôi giải thích bằng việc mỗi hồ sơ chỉ có 6 lỗi nên app (tối đa 8 lỗi vào đề, `_MAX_SOURCE_ERRORS`) gần như dùng hết lỗi bất kể thứ tự. Mục này kiểm tra giải thích đó: ghép 3 hồ sơ cũ thành 4 hồ sơ **18 lỗi**, mỗi hồ sơ 3 seed = 12 người học, mọi thứ khác giữ nguyên 7.11 (cùng mô hình người học, 12 ngày, 4 nhánh, so sánh theo cặp). Với 18 lỗi mà mỗi đề chỉ chứa 8 lỗi, thứ tự ưu tiên giờ quyết định lỗi nào được luyện.
+
+| Nhánh | Điểm kiểm tra ngay | Điểm kiểm tra trễ 3 ngày | Câu nhắm đúng khái niệm yếu | Khái niệm yếu đã luyện (/18) |
+|---|---|---|---|---|
+| none | 0,262 | 0,256 | - | 0,0 |
+| generic | 0,299 | 0,281 | 18% | 6,5 |
+| random | 0,418 | 0,378 | 86% | 14,4 |
+| adaptive | 0,399 | 0,368 | 87% | 9,8 |
+
+Chênh điểm kiểm tra trễ theo cặp: adaptive − none **+0,113** [+0,098, +0,127], hơn ở 12/12; adaptive − generic **+0,087** [+0,074, +0,099], hơn ở 12/12; random − generic +0,097 [+0,084, +0,107]; **adaptive − random −0,009 [−0,019, +0,000], adaptive hơn ở 5/12 người học**. Cả 48 lượt chạy không có lần sinh đề nào lỗi.
+
+**Kết luận.** Giải thích ở 7.11 **không đúng một mình**: dù có 18 lỗi, hàng đợi ưu tiên vẫn không hơn chọn ngẫu nhiên (chênh −0,009, khoảng tin cậy chạm 0). Điểm đáng chú ý là độ phủ: hàng đợi ưu tiên chỉ luyện **9,8 trong 18 khái niệm** còn chọn ngẫu nhiên luyện **14,4**. Hàng đợi dồn luyện vào cùng một nhóm lỗi đầu hàng, vì điểm ưu tiên (`60/(1+level)` + điểm "mới xảy ra" nếu level 0 + 5·số lỗi cùng loại, tối đa 30) chỉ đổi khi người học làm đúng câu của lỗi đó (level tăng); lỗi nằm ngoài top 8 không được luyện nên điểm của chúng gần như không đổi. Hệ quả là các khái niệm ngoài top 8 bị bỏ đói trong 12 ngày, trong khi ngẫu nhiên tự trải đều. So với đề chung, cả hai cách dùng lỗi của người học đều tốt hơn rõ (+0,09 đến +0,10 điểm), vì đề chung chỉ trúng lỗi của người học 18–20% (đầu vào mô phỏng).
+
+**Đề xuất (chưa làm, chưa đo).** Nếu muốn hàng đợi có giá trị thật so với ngẫu nhiên, điểm ưu tiên cần phản ánh mức nắm của người học và khoảng thời gian từ lần luyện gần nhất (kiểu lặp lại ngắt quãng), ví dụ cộng điểm theo số ngày kể từ lần luyện cuối và trừ điểm cho lỗi vừa được luyện, để lỗi đã luyện nhường chỗ cho lỗi chưa được luyện. Hiện tại điểm không có thành phần nào về lần luyện gần nhất.
+
+**Hạn chế.** Như 7.11: người học là mô hình giả định (các tham số chưa hiệu chỉnh bằng dữ liệu thật); tỉ lệ nhắm đúng khái niệm là đầu vào lấy từ mẫu nhỏ; hồ sơ 18 lỗi do ghép 3 hồ sơ nên các khái niệm độc lập với nhau; 12 người học mô phỏng. Kết luận "hàng đợi không hơn ngẫu nhiên" chỉ đúng trong mô hình này, và nếu người học thật quên và nhớ khác mô hình thì ưu tiên theo level có thể hiệu quả hơn.
+
+### 7.13. Thử sửa điểm ưu tiên: trừ điểm lỗi vừa được luyện (không có tác dụng, đã gỡ)
+
+**Giả thuyết từ 7.12.** Hàng đợi ưu tiên chỉ luyện 9,8/18 khái niệm vì điểm không có thành phần nào về lần luyện gần nhất, nên các lỗi đầu hàng chiếm đề mãi. Thử sửa: thêm tham số `last_practiced` vào `error_priority`, trừ `20 · max(0, 1 − số ngày kể từ lần luyện / 7)` điểm (lỗi vừa luyện nhường chỗ cho lỗi chưa luyện, hết trừ sau 7 ngày). Lần luyện gần nhất suy ra từ các bảng đã có (`quizzes.questions[].error_id` nối `quiz_attempts.completed_at`), không cần cột mới hay migration. Hai tham số (20 và 7 ngày) chọn trước, đo **một lần**, không chỉnh theo kết quả.
+
+**Đo.** Cùng 12 người học 18 lỗi của 7.12, thêm nhánh `rest` chạy trên mã app đã sửa (mô phỏng cũng lùi `completed_at` của các lượt làm đề mỗi ngày để "ngày trôi qua" đúng). Bốn nhánh cũ giữ nguyên số liệu 7.12 (cùng người học, cùng seed). Toàn bộ 60 lượt không lỗi sinh đề.
+
+| Nhánh | Điểm kiểm tra trễ 3 ngày | Khái niệm yếu đã luyện (/18) | Giây mỗi đề |
+|---|---|---|---|
+| generic | 0,281 | 6,5 | - |
+| random | 0,378 | 14,4 | 19,1 |
+| adaptive (điểm cũ) | 0,368 | 9,8 | 19,6 |
+| rest (điểm có trừ lỗi vừa luyện) | 0,369 | 11,9 | 28,1 |
+
+Chênh theo cặp: **rest − adaptive +0,001 [−0,012, +0,014]**, rest hơn ở 8/12 người học; rest − random −0,008 [−0,024, +0,009]; rest − generic +0,089 [+0,070, +0,107].
+
+**Kết luận.** Điểm trừ mở rộng độ phủ (11,9 so với 9,8 khái niệm) nhưng **không cải thiện điểm kiểm tra** (+0,001, khoảng tin cậy chứa 0), vẫn ngang chọn ngẫu nhiên. Vì vậy giả thuyết "độ phủ thấp là nguyên nhân làm hàng đợi không hơn ngẫu nhiên" **không được xác nhận trong mô hình này**: hơn nữa, ngẫu nhiên phủ 14,4 khái niệm mà điểm chỉ hơn 0,01. Có thể điểm số ít phụ thuộc vào việc phủ đều hơn là vào tổng số lần luyện nhắm đúng (cả ba nhánh dùng lỗi đều có ~86–89% câu nhắm đúng), hoặc mô hình người học (mỗi lần luyện cùng một mức tăng) không phân biệt luyện lặp với luyện trải đều. Mã app **đã hoàn lại** về điểm ưu tiên cũ (không để lại thay đổi chưa chứng minh); nhánh `rest` trong `run_learner_sim.py` còn nhưng giờ giống `adaptive`. Cũng chậm hơn: 28,1 so với 19,6 giây mỗi đề (có thể do máy bận lúc chạy; không đo xen kẽ).
+
+**Hạn chế và ý nghĩa cho khóa luận.** Một lần đo duy nhất với hai tham số chọn trước; chưa thử các giá trị khác, và mô hình người học là giả định nên một kết luận "không có tác dụng" chỉ đúng trong mô hình đó. Điều có thể nói trung thực trong báo cáo: **giá trị cá nhân hóa đo được nằm ở việc đề được sinh từ lỗi của chính người học (so với đề chung, +0,09 đến +0,17 điểm trong mô phỏng), chưa phải ở thứ tự ưu tiên của hàng đợi**, vì thứ tự ưu tiên hiện chưa chứng minh hơn chọn ngẫu nhiên.
+
+### 7.14. Cá nhân hóa từ tài liệu người dùng: đề luyện sinh từ chính tài liệu của người học (`experiments/run_doc_personalization.py`, `results/doc_personalization*.md`)
+
+**Tính năng.** `POST /api/adaptive/quizzes/generate` nhận thêm `document_id` (tùy chọn, tương thích ngược). Có `document_id` thì `adaptive_service.generate_quiz` (1) xếp hạng lỗi của người học như cũ, (2) với mỗi lỗi chọn đoạn tài liệu của người học chứa nhiều **từ khóa của lỗi** nhất (từ khác nhau giữa câu sai và câu đúng, như make/do; chỉ lùi về truy hồi embedding khi lỗi không có từ khóa, vì chủ đề ngữ pháp như "articles" không nằm trong nội dung đoạn văn), (3) `llm_service.generate_document_quiz` viết câu hỏi điền chỗ trống từ **câu có thật trong các đoạn đó**, (4) bộ lọc loại câu có `source_sentence` không nằm nguyên văn trong đoạn, câu không phải điền chỗ trống, và câu mà điền đáp án đúng vào ô trống không khôi phục đúng câu gốc (nên đáp án đúng luôn là từ có thật trong tài liệu), (5) kiểm chứng đáp án như đề thường. Chấm điểm, tăng level lỗi, ghi lỗi mới dùng lại mã cũ. Không đổi schema DB; câu hỏi có thêm `source_sentence` hiển thị được cho người học. Có 5 test mới (26 test adaptive qua).
+
+**Đo.** 6 hồ sơ lỗi của 7.7, mỗi hồ sơ là một user thật với 6 lỗi và 3 tài liệu tiếng Anh đã ingest như app (handbook Northgate 1078 từ và hai tài liệu nhỏ do nemotron sinh), 3 lần mỗi (hồ sơ, tài liệu). Đối chứng: đề thích ứng thường không tài liệu (18 đề). Ba phiên bản lần lượt:
+
+| Phiên bản | Đề lỗi | Câu mỗi đề | Câu bám tài liệu | Câu chứa từ khóa lỗi từ vựng | Giây mỗi đề |
+|---|---|---|---|---|---|
+| Đối chứng: đề thích ứng không tài liệu | 0/18 | 4,50 | 0/81 (0%) | 20/81 (25%) | 21,0 |
+| Bật suy luận (think) | 30/54 | - | - | - | 58,0 |
+| Tắt suy luận, chưa có bộ lọc khôi phục câu | 3/54 | 3,17 | 171/171 (100%) | 31/171 (18%) | 12,9 |
+| Tắt suy luận + bộ lọc khôi phục câu + sinh dư 3 | 3/54 | 2,30 | 124/124 (100%) | 9/124 (7%) | 16,1 |
+
+**Hai lỗi tìm ra và sửa.** (1) Bật suy luận thì 30/54 đề lỗi JSON: prompt có đoạn tài liệu (~790 token) cộng suy luận (~2500 token) vượt `num_ctx = 4096`, đầu ra bị cắt (đo trực tiếp: `done_reason=length`, 3306 token sinh ra; tắt suy luận 1109 token, JSON hợp lệ). Đề từ tài liệu vì thế tắt suy luận. (2) Chưa có bộ lọc khôi phục câu, đọc mẫu thấy nhiều câu khóa đáp án lệch câu gốc (ví dụ "run ______ for everyone" khóa `fun`, trong khi tài liệu viết `smoothly`); bộ lọc khôi phục câu loại hết các câu đó và đảm bảo đáp án đúng chính là từ trong tài liệu.
+
+**Kết luận trung thực.** Phần "từ tài liệu người dùng" đạt: mọi câu (124/124) lấy từ câu có thật trong tài liệu, đáp án đúng chắc chắn đúng với tài liệu, đề sinh nhanh hơn đề thường (16 so với 21 giây). Phần "cá nhân hóa theo lỗi" **yếu hơn đề thường**: (a) chỉ 2,30 câu mỗi đề so với 4,50, chỉ 2/54 đề đủ 6 câu; (b) câu chứa cặp từ lỗi từ vựng 7% so với 25%; (c) kiểm tay 12 câu của 6 đề đầu (lần 0), trợ lý thấy 4/12 câu luyện một lỗi của hồ sơ (ví dụ giới từ chỉ thời gian "held ___ Monday" cho hồ sơ có lỗi in/on Monday, và "we currently ___ twenty" cho lỗi chia động từ ngôi thứ ba), còn lại là câu ngữ pháp chung không nhắm lỗi nào; so với nhãn tay 20/20 của đề thường ở 7.8. Nguyên nhân: tài liệu chỉ chứa từ khóa của khoảng 35–43% lỗi có từ khóa (northgate 15/35, en15 12/35, en39 14/35), và model chọn ô trống tùy ý thay vì đúng từ khóa của lỗi.
+
+**Hạn chế.** Mẫu nhỏ (6 hồ sơ, 3 tài liệu); kiểm tay một người, 12 câu, không mù, chỉ 6 đề đầu; chỉ số từ khóa chỉ phủ 11/36 lỗi; tài liệu thử là tiếng Anh viết sẵn cho thí nghiệm (2 trong 3 do model sinh), không phải tài liệu thật của người học; chưa có giao diện (chỉ API).
+
+**Hướng tiếp (chưa làm).** Với lỗi có từ khóa, dựng câu hỏi theo cách xác định: lấy câu trong tài liệu có từ đúng của lỗi (ví dụ `do`), khoét đúng từ đó, đáp án gồm từ đúng, từ sai thường gặp (`make`) và các từ gây nhầm khác; như vậy câu luôn nhắm đúng lỗi và đáp án đúng chắc chắn, và LLM chỉ còn việc bổ sung phương án gây nhiễu. Chỉ áp dụng được khi tài liệu chứa từ khóa (khoảng 40% lỗi có từ khóa trong các tài liệu thử).
+
+### 7.15. Câu hỏi dựng theo từ khóa của lỗi (không dùng LLM) cho đề từ tài liệu (`adaptive_service._keyword_cloze`, `results/doc_personalization*.md`)
+
+**Cách làm.** Để sửa điểm yếu ở 7.14 (model chọn ô trống tùy ý, chỉ khoảng 1/3 câu trúng lỗi), `generate_quiz(..., document_id)` thử trước `_keyword_cloze`: với lỗi là một cặp từ nhỏ (câu sai và câu đúng khác nhau tối đa 2 từ mỗi phía, như a/an, go/goes, make/do, in/on, borrow/lend), lấy câu trong tài liệu chứa đúng một lần từ đúng của lỗi, khoét từ đó, lựa chọn gồm từ đúng và từ sai của chính lỗi (2-3 lựa chọn). Câu luôn trúng lỗi và đáp án luôn là từ có thật trong tài liệu, không tốn lần gọi LLM. Phần còn thiếu (lỗi không có cặp từ nằm trong tài liệu) được `generate_document_quiz` của 7.14 điền nốt. Có 1 test mới (27 test adaptive qua).
+
+**Hai bản thử bị loại.** Bản đầu nhận mọi từ khác nhau giữa câu sai và câu đúng, và lấy từ nhiễu từ các lỗi khác của người học: 213 câu, 94% có đáp án là từ đúng của một lỗi, nhưng đọc mẫu thấy lựa chọn vô nghĩa ("Advices", "Saw", "Funny" cho ô trống của "of") và từ khóa nhiễu của lỗi viết lại cả câu ("many advices" -> "a lot of advice" cho ra `of`). Chỉ số 94% vì thế phóng đại và bản này không dùng (`doc_personalization_cloze_loose.*`). Bản sửa chỉ nhận lỗi cặp từ nhỏ, chỉ dùng từ của chính lỗi làm lựa chọn, và giới hạn câu tối đa 25 từ (tài liệu nhỏ không có dấu câu làm "câu" dài tới 40 từ).
+
+**Đo** (cùng thiết lập 7.14: 6 hồ sơ x 3 tài liệu x 3 lần; đối chứng giữ nguyên 18 đề thường):
+
+| Nhánh | Câu mỗi đề | Đề lỗi | Câu bám tài liệu | Câu dựng theo từ khóa | Ô trống là từ đúng của một lỗi | Giây mỗi đề |
+|---|---|---|---|---|---|---|
+| Đề thường (đối chứng) | 4,50 | 0/18 | 0% | 0 | 17/81 (21%) | 21,0 |
+| 7.14: LLM chọn câu | 2,30 | 3/54 | 124/124 | 0 | - | 16,1 |
+| 7.15: chỉ dựng theo từ khóa, thiếu thì để LLM | 2,61 | 1/54 | 141/141 | 51/141 | 57/141 (40%) | 11,3 |
+| 7.15: từ khóa trước, LLM điền nốt phần thiếu (bản giữ trong code) | 2,81 | 3/54 | 152/152 (100%) | 51/152 (34%) | 57/152 (38%) | 13,7 |
+
+**Kết quả.** Câu dựng theo từ khóa trúng lỗi 100% do cách dựng, nhưng chỉ có 51 trong 152 câu, và chỉ 15/54 đề có ít nhất một câu như vậy: toàn bộ ở 3 hồ sơ có lỗi cặp từ nhỏ (A2-articles, A2-spoken, B1-vocab); 3 hồ sơ còn lại (B1-tenses, B2-writing, B2-mixed) có lỗi là cả cấu trúc câu (thì, điều kiện, bị động), không có cặp từ để khoét nên không có câu nào. Phần LLM điền nốt giúp số câu tăng từ 2,61 lên 2,81 nhưng vẫn chỉ bằng 62% đề thường (4,50), và chỉ 6 trong 101 câu do LLM điền thuộc về một lỗi của hồ sơ. Trần của cách này đã đo ở 7.14: tài liệu chỉ chứa từ khóa của khoảng 34-43% lỗi có từ khóa.
+
+**Hạn chế.**
+- Lựa chọn chỉ 2-3 nên đoán mò dễ hơn (50% với 2 lựa chọn) so với 4 lựa chọn của đề thường.
+- Cặp từ có thể cùng đúng trong một câu cụ thể (ví dụ "arrive on time" khóa `on` nhưng "in time" cũng đúng) vì không có bước kiểm chứng; đây là rủi ro thật của việc bỏ LLM.
+- Chỉ số "ô trống là từ đúng của một lỗi" tính trên đáp án và lựa chọn, không phải đánh giá của người đọc.
+- Chưa có giao diện chọn tài liệu; chưa thử với người học thật.
+
+**Kết luận.** Với người học có lỗi cặp từ nhỏ và tài liệu chứa các từ đó, đề từ tài liệu nay luyện đúng lỗi bằng câu có thật trong tài liệu. Với lỗi cấu trúc câu và tài liệu không chứa từ khóa, đề từ tài liệu vẫn yếu hơn đề thường về cả số câu lẫn độ trúng lỗi, nên đề thường vẫn là lựa chọn mặc định (không truyền `document_id`).
+
+### 7.16. Thử cả ba hướng tăng cá nhân hóa và ghép lại: theo dõi mức nắm, độ khó theo mức nắm, đề từ tài liệu (`results/learner_sim_big.md`, `results/difficulty.md`)
+
+**Hướng 2: theo dõi mức nắm của từng lỗi.** `priority_queue_service.mastery` ước lượng xác suất người học còn nắm một lỗi từ lịch sử đúng/sai các câu luyện lỗi đó (lấy từ `quiz_attempts` ghép `quizzes`, không cần cột mới), theo kiểu Bayesian knowledge tracing có quên theo thời gian (đoán 25%, lỡ tay 10%, học thêm 15% mỗi lần luyện, độ bền 3 ngày nhân (1 + 0,5 lần luyện); cố ý khác tham số người học giả lập của 7.11 để bộ ước lượng không biết sẵn đáp án). Điểm ưu tiên = 60 nhân (1 trừ mức nắm) cộng điểm "mới" và điểm tần suất như cũ. Đo bằng mô phỏng 7.12 (12 người học, 18 lỗi, 12 ngày, pipeline thật), thêm nhánh `mastery` cạnh các nhánh cũ:
+
+| Nhánh | Điểm kiểm tra trễ | Số khái niệm yếu đã luyện (/18) |
+|---|---|---|
+| none | 0,256 | 0,0 |
+| generic | 0,281 | 6,5 |
+| random | 0,378 | 14,4 |
+| adaptive (điểm cũ) | 0,368 | 9,8 |
+| mastery | 0,375 | 7,2 |
+
+mastery − adaptive: +0,007 [−0,002; +0,015], hơn ở 9/12 người học; mastery − random: −0,003 [−0,016; +0,011]. Chênh lệch nhỏ và khoảng tin cậy chứa 0, mức phủ lại thấp hơn (7,2 so với 9,8): xếp hạng cố định cộng với việc model hay hỏi lại cùng vài lỗi trong 8 lỗi nguồn khiến các lỗi xếp thấp ít được luyện. Không có bằng chứng lợi ích nên **đã gỡ khỏi app** (bản vá lưu ở thư mục tạm của phiên làm việc).
+
+**Hướng 3: độ khó theo mức nắm.** Thêm vào prompt sinh đề độ khó từng lỗi (easy với mức nắm dưới 0,4, medium, hard từ 0,7) kèm quy tắc viết câu theo độ khó. Đo bằng `run_difficulty.py`: 6 hồ sơ x 3 lần x 3 điều kiện (off, easy với mức nắm 0,1, hard với mức nắm 0,9), 54 đề; độ khó đo bằng tỉ lệ làm đúng của giám khảo độc lập llama3.1:8b (không thấy khóa):
+
+| Điều kiện | Câu mỗi đề | Giám khảo làm đúng | Số từ đề bài | Giây mỗi đề |
+|---|---|---|---|---|
+| off | 4,72 | 42/85 (49%) | 11,1 | 19,2 |
+| easy | 4,39 | 33/79 (42%) | 11,2 | 19,6 |
+| hard | 4,39 | 50/79 (63%) | 16,5 | 29,1 |
+
+hard − off: +0,142 [+0,006; +0,275], tức câu "hard" được giám khảo làm đúng NHIỀU hơn, ngược với kỳ vọng "khó hơn thì làm đúng ít hơn"; easy − off: −0,037 [−0,215; +0,128]. Đọc mẫu thấy điều kiện `off` có nhiều câu hỏng (lựa chọn trùng nhau, ví dụ hai lựa chọn "She is an student."), kéo tỉ lệ đúng xuống, trong khi câu "hard" dài hơn, dạng điền chỗ trống rõ nghĩa hơn. Vậy tỉ lệ làm đúng ở đây phản ánh chất lượng câu nhiều hơn độ khó, và prompt độ khó không tạo ra câu khó hơn như thiết kế; riêng "hard" tốn thêm khoảng 10 giây. **Đã gỡ khỏi app.** Hạn chế: giám khảo là một model nhỏ, không phải người học; chưa có thước đo độ khó nào ngoài tỉ lệ làm đúng của giám khảo.
+
+**Hướng 1: đề từ tài liệu** (7.14, 7.15) giữ lại: là phần duy nhất cho thấy khác biệt, nhưng chỉ cho lỗi cặp từ nhỏ có trong tài liệu.
+
+**Kết hợp tốt nhất tìm được.** Không có tổ hợp nào vượt hơn mức hiện tại ở các thước đo đã có: xếp hạng lỗi bằng `error_priority` cũ (thắng đề chung +0,087 [+0,074; +0,100] ở 12/12 người học, và chưa phân biệt được với chọn ngẫu nhiên, −0,009 [−0,020; 0,000]); đề thích ứng thường làm mặc định; khi người học chọn một tài liệu, dùng đề từ tài liệu (câu dựng theo từ khóa cho lỗi cặp từ nhỏ, LLM điền phần còn lại). Mức nắm và độ khó không bổ sung gì. Ghi chú về thang đo: nhánh mô phỏng giả định chỉ thước "có luyện đúng khái niệm yếu không", nên không thể cho thấy lợi ích của độ khó (cần người học thật).

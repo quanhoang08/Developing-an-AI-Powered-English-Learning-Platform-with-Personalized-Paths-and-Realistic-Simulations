@@ -382,3 +382,78 @@ def test_adaptive_quiz_drops_questions_that_copy_the_learner_sentence(monkeypatc
     monkeypatch.setattr(llm_service, "_verified_mcq", keep_all)
     result = asyncio.run(llm_service.generate_adaptive_quiz(sources, 1))
     assert [q["question_text"] for q in result] == ["He is ___ honest man."]
+
+
+def test_error_keywords_are_the_words_that_differ_between_wrong_and_right_sentence() -> None:
+    assert adaptive_service._error_keywords({"original_text": "I need to make my homework.", "corrected_text": "I need to do my homework."}) == {"make", "do"}
+    assert adaptive_service._error_keywords({"topic": "articles"}) == set()  # lỗi không có câu sai/đúng: không có từ khóa
+
+
+def test_document_quiz_drops_questions_whose_sentence_is_not_in_the_document(monkeypatch) -> None:
+    sources = [{"id": None, "error_type": "vocabulary", "detail": {"original_text": "I make homework.", "corrected_text": "I do homework."}}]
+    passages = ["The library opens at nine. Students make a reservation before they visit the quiet room."]
+    grounded = {"source_index": 0, "passage_index": 0, "source_sentence": "Students make a reservation before they visit the quiet room.",
+                "question_text": "Students ___ a reservation before they visit the quiet room.", "options": ["make", "do", "take", "get"], "correct_option_index": 0, "explanation": "x"}
+    invented = {**grounded, "source_sentence": "The cafeteria serves lunch from noon until two every day."}
+
+    monkeypatch.setattr(llm_service, "_fast_json", lambda *a, **k: {"questions": [invented, grounded]})
+
+    async def keep_all(questions, *args):
+        return questions
+
+    monkeypatch.setattr(llm_service, "_verified_mcq", keep_all)
+    result = asyncio.run(llm_service.generate_document_quiz(sources, passages, 1))
+    assert [q["source_sentence"] for q in result] == [grounded["source_sentence"]]
+
+
+def test_document_quiz_keeps_only_questions_whose_answer_restores_the_document_sentence() -> None:
+    sentence = "Students make a reservation before they visit the quiet room."
+    good = {"source_sentence": sentence, "question_text": "Students ______ a reservation before they visit the quiet room.", "options": ["do", "make", "take", "get"], "correct_option_index": 1}
+    wrong_key = {**good, "correct_option_index": 0}  # đáp án 'do' không khôi phục câu gốc
+    no_blank = {**good, "question_text": "Which verb fits the sentence about reservations?"}
+    assert llm_service._answer_restores_sentence(good)
+    assert not llm_service._answer_restores_sentence(wrong_key)
+    assert not llm_service._answer_restores_sentence(no_blank)
+
+
+def test_keyword_cloze_blanks_the_right_word_of_the_error_in_a_document_sentence() -> None:
+    sources = [
+        {"id": None, "error_type": "vocabulary", "detail": {"original_text": "I make homework.", "corrected_text": "I do homework."}},
+        {"id": None, "error_type": "grammar", "detail": {"topic": "articles"}},  # không có từ khóa: bỏ qua
+    ]
+    chunks = ["The library opens at nine. Students do their homework in the quiet room. We do not do two tasks at once. Do your best."]
+    questions = adaptive_service._keyword_cloze(sources, chunks, 3)
+    assert len(questions) == 1  # câu thứ hai có 'do' hai lần (lộ đáp án), câu thứ ba quá ngắn
+    q = questions[0]
+    assert q["question_text"] == "Students ______ their homework in the quiet room." and q["source_sentence"] == "Students do their homework in the quiet room."
+    assert q["options"] == ["do", "make"] and q["correct_option_index"] == 0 and q["source_index"] == 0
+    assert adaptive_service._keyword_cloze(sources, ["Nothing relevant happens here at all today."], 3) == []
+
+
+def test_document_quiz_rejects_unknown_document(adaptive_client: TestClient) -> None:
+    headers, user_id = login(adaptive_client)
+    seed_errors(adaptive_client, user_id, ["grammar"])
+    response = adaptive_client.post("/api/adaptive/quizzes/generate", headers=headers, json={"document_id": str(uuid.uuid4())})
+    assert response.status_code == 404
+    assert response.json()["detail"] == "document_not_found"
+
+
+def test_document_quiz_returns_source_sentence(adaptive_client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_passages(*_args) -> list[str]:
+        return ["Students make a reservation before they visit the quiet room."]
+
+    async def fake_generate(sources: list[dict], passages: list[str], num_questions: int) -> list[dict]:
+        return [{**q, "passage_index": 0, "source_sentence": passages[0]} for q in fake_quiz(sources, num_questions)]
+
+    async def fake_chunks(*_args) -> list[str]:
+        return ["Students make a reservation before they visit the quiet room."]
+
+    monkeypatch.setattr(adaptive_service.notebook_chat_service, "list_chunk_texts", fake_chunks)
+    monkeypatch.setattr(adaptive_service, "_document_passages", fake_passages)
+    monkeypatch.setattr(llm_service, "generate_document_quiz", fake_generate)
+    headers, user_id = login(adaptive_client)
+    seed_errors(adaptive_client, user_id, ["vocabulary"])
+    response = adaptive_client.post("/api/adaptive/quizzes/generate", headers=headers, json={"num_questions": 2, "document_id": str(uuid.uuid4())})
+    assert response.status_code == 201
+    assert {q["source_sentence"] for q in response.json()["questions"]} == {"Students make a reservation before they visit the quiet room."}
+

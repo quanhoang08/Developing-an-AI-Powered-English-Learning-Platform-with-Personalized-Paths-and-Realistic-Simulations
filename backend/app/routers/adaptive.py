@@ -26,6 +26,8 @@ _ERROR_STATUS = {
 	"no_errors_to_practice": status.HTTP_409_CONFLICT,
 	"quiz_not_found": status.HTTP_404_NOT_FOUND,
 	"answer_count_mismatch": status.HTTP_422_UNPROCESSABLE_ENTITY,
+	"document_not_found": status.HTTP_404_NOT_FOUND,
+	"document_not_ready": status.HTTP_409_CONFLICT,
 }
 
 
@@ -63,7 +65,7 @@ async def generate_quiz(
 ) -> QuizResponse:
 	try:
 		quiz = await adaptive_service.generate_quiz(
-			db, current_user.id, payload.focus_error_types, payload.num_questions
+			db, current_user.id, payload.focus_error_types, payload.num_questions, payload.document_id
 		)
 	except ValueError as error:
 		raise _http_error(error) from error

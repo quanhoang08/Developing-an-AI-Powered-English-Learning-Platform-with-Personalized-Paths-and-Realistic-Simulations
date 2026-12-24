@@ -5,6 +5,7 @@ engine đọc lại để xếp ưu tiên, sinh đề nhắm vào điểm yếu 
 """
 
 import random
+import re
 import uuid
 from collections import Counter
 from datetime import datetime, timedelta, timezone
@@ -20,7 +21,7 @@ from app.models.reading import ReadingSession
 from app.models.speaking import ConversationSession, ConversationTurn
 from app.models.vocab import VocabItem, VocabReview
 from app.models.writing import WritingSubmission
-from app.services import llm_service, priority_queue_service
+from app.services import llm_service, notebook_chat_service, priority_queue_service, rag_service
 from app.services.gamification_service import award_activity, restore_streak
 
 _MAX_SOURCE_ERRORS = 8
@@ -116,10 +117,84 @@ async def get_review_queue(db: AsyncSession, user_id: uuid.UUID) -> list[dict]:
 	]
 
 
+_DOC_MAX_PASSAGES = 4
+
+
+def _error_keywords(detail: dict) -> set[str]:
+	"""Từ khác nhau giữa câu sai và câu đúng của lỗi (vd make/do, a/an, go/goes): dấu hiệu đoạn nào luyện được lỗi này."""
+	words = lambda text: set(re.findall(r"[a-z']+", str(text or "").lower()))
+	original, corrected = words(detail.get("original_text")), words(detail.get("corrected_text"))
+	return (original ^ corrected) if original and corrected else set()
+
+
+def _keyword_cloze(sources: list[dict], chunks: list[str], num_questions: int) -> list[dict]:
+	"""Câu điền chỗ trống dựng KHÔNG dùng LLM: lấy câu trong tài liệu có chứa từ đúng của lỗi (từ có trong câu đúng mà không có trong câu sai,
+	vd `do` của make/do), khoét đúng từ đó. Đáp án đúng là từ có thật trong tài liệu; lựa chọn nhiễu là từ sai của lỗi rồi đến từ của các lỗi khác
+	của người học. Nhờ vậy câu luôn luyện đúng lỗi (LLM chọn ô trống tùy ý: chỉ ~1/3 câu trúng lỗi, xem docs 7.14).
+	Chỉ áp dụng cho lỗi là một cặp từ nhỏ (câu sai và câu đúng khác nhau tối đa 2 từ mỗi phía: a/an, go/goes, make/do, in/on); lỗi viết lại cả câu cho
+	từ khóa nhiễu (vd 'many advices' -> 'a lot of advice' ra 'of', 'lot') nên bỏ qua. Lựa chọn chỉ gồm từ đúng và từ sai của chính lỗi đó (2-3 lựa chọn):
+	từ nhiễu lấy từ lỗi khác thì vô nghĩa, còn từ nhiễu tự chọn (in/at khi đáp án on) có thể cũng đúng ngữ pháp (vd 'on time' / 'in time')."""
+	words = lambda text: set(re.findall(r"[a-z']+", str(text or "").lower()))
+	pairs = []  # (chỉ số lỗi, từ đúng, các từ sai) cho từng từ đúng của lỗi
+	for index, source in enumerate(sources):
+		detail = source.get("detail") or {}
+		original, corrected = words(detail.get("original_text")), words(detail.get("corrected_text"))
+		if 0 < len(original - corrected) <= 2 and 0 < len(corrected - original) <= 2:
+			pairs += [(index, right, sorted(original - corrected)) for right in sorted(corrected - original)]
+	sentences = [s.strip() for chunk in chunks for s in re.split(r"(?<=[.!?])\s+|\n+", chunk) if 5 <= len(s.split()) <= 25]
+
+	pools = []  # mỗi lỗi: danh sách (từ đúng, từ sai, câu) chưa dùng
+	for index, right, wrong in pairs:
+		pattern = re.compile(rf"\b{re.escape(right)}\b", re.IGNORECASE)
+		pools.append([(index, right, wrong, s) for s in sentences if len(pattern.findall(s)) == 1])  # đúng 1 lần: không để lộ đáp án ở chỗ khác
+	questions, used = [], set()
+	while len(questions) < num_questions and any(pools):
+		for pool in pools:
+			while pool and pool[0][3] in used:
+				pool.pop(0)
+			if not pool or len(questions) >= num_questions:
+				continue
+			index, right, wrong, sentence = pool.pop(0)
+			used.add(sentence)
+			found = re.search(rf"\b{re.escape(right)}\b", sentence, re.IGNORECASE)
+			style = (lambda w: w.capitalize()) if found.group()[0].isupper() else (lambda w: w)
+			questions.append({
+				"source_index": index, "source_sentence": sentence, "options": [style(word) for word in (right, *wrong)], "correct_option_index": 0,
+				"question_text": sentence[: found.start()] + "______" + sentence[found.end():],
+				"explanation": f'The document says: "{sentence}"',
+			})
+	return questions
+
+
+async def _document_passages(db: AsyncSession, document_id: uuid.UUID, sources: list[dict], chunks: list[str]) -> list[str]:
+	"""Đoạn tài liệu của người học để luyện từng lỗi (theo thứ tự ưu tiên), tối đa _DOC_MAX_PASSAGES đoạn không trùng.
+
+	Lỗi có từ khóa (xem _error_keywords): chọn đoạn chứa nhiều từ khóa nhất. Chỉ truy hồi theo nghĩa (embedding) khi lỗi không có từ khóa, vì chủ đề
+	ngữ pháp ("articles") không nằm trong nội dung đoạn văn nên embedding tìm đoạn theo chủ đề sẽ sai chỗ."""
+	passages: list[str] = []
+	for source in sources:
+		detail = source.get("detail") or {}
+		keywords = _error_keywords(detail)
+		scored = sorted(
+			((sum(len(re.findall(rf"\b{re.escape(word)}\b", chunk.lower())) for word in keywords), chunk) for chunk in chunks if chunk not in passages),
+			key=lambda pair: pair[0], reverse=True,
+		)
+		if keywords and scored and scored[0][0] > 0:
+			passages.append(scored[0][1])
+		else:
+			query = " ".join(str(detail[key]) for key in ("topic", "corrected_text") if detail.get(key)) or source["error_type"]
+			passages += [c.content for c in await rag_service.retrieve_relevant_chunks(db, document_id, query, top_k=1) if c.content not in passages]
+		if len(passages) >= _DOC_MAX_PASSAGES:
+			break
+	return passages
+
+
 async def generate_quiz(
-	db: AsyncSession, user_id: uuid.UUID, focus_error_types: list[str] | None, num_questions: int
+	db: AsyncSession, user_id: uuid.UUID, focus_error_types: list[str] | None, num_questions: int, document_id: uuid.UUID | None = None
 ) -> Quiz:
-	"""Sinh đề trắc nghiệm nhắm vào lỗi ưu tiên cao nhất (hoặc theo focus_error_types)."""
+	"""Sinh đề trắc nghiệm nhắm vào lỗi ưu tiên cao nhất (hoặc theo focus_error_types).
+
+	document_id: lấy câu hỏi từ chính tài liệu người học đã tải lên (đoạn chứa từ khóa của lỗi), thay vì câu ví dụ do model bịa."""
 	if any(value not in ERROR_TYPES for value in focus_error_types or []):
 		raise ValueError("invalid_error_type")
 
@@ -136,7 +211,20 @@ async def generate_quiz(
 	if not sources:
 		raise ValueError("no_errors_to_practice")
 
-	generated = await llm_service.generate_adaptive_quiz(sources, num_questions)
+	if document_id is None:
+		generated = await llm_service.generate_adaptive_quiz(sources, num_questions)
+	else:
+		chunks = await notebook_chat_service.list_chunk_texts(db, user_id, document_id)  # cũng kiểm tra tài liệu thuộc user và đã ingest
+		if not chunks:
+			raise ValueError("document_not_ready")
+		generated = _keyword_cloze(sources, chunks, num_questions)
+		if len(generated) < num_questions:  # phần thiếu (lỗi không có cặp từ nằm trong tài liệu): để LLM chọn câu trong tài liệu, nhắm lỗi yếu hơn
+			passages = await _document_passages(db, document_id, sources, chunks)
+			taken = {q["source_sentence"] for q in generated}
+			generated += [
+				q for q in await llm_service.generate_document_quiz(sources, passages, num_questions - len(generated))
+				if q.get("source_sentence") not in taken
+			]
 
 	questions = validate_questions(generated, sources)
 	if not questions:
@@ -184,6 +272,7 @@ def validate_questions(generated: list[dict], sources: list[dict]) -> list[dict]
 				"explanation": item.get("explanation", ""),
 				"error_id": str(source["id"]) if source["id"] is not None else None,
 				"error_type": source["error_type"],
+				**({"source_sentence": item["source_sentence"]} if item.get("source_sentence") else {}),  # đề từ tài liệu: câu gốc trong tài liệu
 			}
 		)
 	return valid
@@ -192,7 +281,7 @@ def validate_questions(generated: list[dict], sources: list[dict]) -> list[dict]
 def public_questions(questions: list[dict]) -> list[dict]:
 	"""Câu hỏi gửi client trước khi làm bài: giấu đáp án và giải thích."""
 	return [
-		{"question_text": q["question_text"], "options": q["options"], "error_type": q["error_type"]}
+		{"question_text": q["question_text"], "options": q["options"], "error_type": q["error_type"], **({"source_sentence": q["source_sentence"]} if q.get("source_sentence") else {})}
 		for q in questions
 	]
 

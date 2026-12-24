@@ -24,12 +24,16 @@ class ReviewQueueItem(BaseModel):
 class QuizGenerateRequest(BaseModel):
 	focus_error_types: list[str] | None = None
 	num_questions: int = Field(default=5, ge=1, le=15)
+	# Có giá trị: sinh đề từ chính tài liệu này (phải thuộc user và đã ingest xong).
+	document_id: UUID | None = None
 
 
 class QuizQuestionPublic(BaseModel):
 	question_text: str
 	options: list[str]
 	error_type: str
+	# Chỉ có ở đề sinh từ tài liệu: câu gốc trong tài liệu của người học.
+	source_sentence: str | None = None
 
 
 class QuizResponse(BaseModel):
